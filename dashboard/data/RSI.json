@@ -1,0 +1,1297 @@
+{
+ "meta": {
+  "package": "RSI",
+  "generated_at": "2026-12-04T08:12:04.088294+00:00",
+  "device": "cpu",
+  "torch": "2.13.0",
+  "python": "3.13.2",
+  "seed": 0,
+  "elapsed_sec": 0.66,
+  "scale_note": "965 參數 MLP、合成 4 類資料（heldout 400 筆、probe 300 筆）、閉環 12 輪、對照 5 種子；CPU 機制示範",
+  "hyperparameters": {
+   "k": 4,
+   "base_step": 0.5,
+   "probe_eps": 0.05,
+   "calibration_threshold": 0.15,
+   "min_improvement": 0.0001
+  }
+ },
+ "results": {
+  "loop": {
+   "rounds": [
+    {
+     "round": 0,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7212277054786682
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7252082228660583
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.7333201169967651
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7365802526473999
+      }
+     ],
+     "direction": [
+      -1,
+      1,
+      -1,
+      -1
+     ],
+     "probe": {
+      "plus_score": -0.6843366920948029,
+      "minus_score": -0.6836046278476715,
+      "per_location_plus": [
+       -0.6843317747116089,
+       -0.6837555170059204,
+       -0.6842305660247803,
+       -0.6850289106369019
+      ],
+      "per_location_minus": [
+       -0.683555006980896,
+       -0.6842216849327087,
+       -0.683634340763092,
+       -0.6830074787139893
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13545796275138855,
+     "step_sizes": [
+      0.1393861472606659,
+      0.13739588856697083,
+      0.13333994150161743,
+      0.13170987367630005
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.36638522260636874,
+     "score_before": -0.7784102688632558,
+     "score_after": -0.7775745710808804,
+     "decision": "accepted",
+     "reason": "留出分數上升 +0.00084 且校準稽核通過",
+     "rollback_bit_exact": null,
+     "probe_score_before": -0.683924674987793,
+     "probe_score_after": -0.680211067199707,
+     "self_assessed_before": 0.7586299896985292,
+     "self_assessed_after": 0.7592437768727541,
+     "calibration_gap_after": -0.015756223127245894,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": true,
+     "mean_neuron_confidence": 0.7792931199073792
+    },
+    {
+     "round": 1,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7173007130622864
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7296750545501709
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7353397607803345
+      },
+      {
+       "layer": "act2",
+       "index": 13,
+       "confidence": 0.7378319501876831
+      }
+     ],
+     "direction": [
+      -1,
+      1,
+      1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6801322549581528,
+      "minus_score": -0.6803778856992722,
+      "per_location_plus": [
+       -0.6807168126106262,
+       -0.6798919439315796,
+       -0.6801006197929382,
+       -0.679819643497467
+      ],
+      "per_location_minus": [
+       -0.6797291040420532,
+       -0.6805799603462219,
+       -0.6803750395774841,
+       -0.6808274388313293
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13498156517744064,
+     "step_sizes": [
+      0.1413496434688568,
+      0.13516247272491455,
+      0.13233011960983276,
+      0.13108402490615845
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]",
+      "act2:in.weight[13,:]",
+      "act2:in.bias[13]",
+      "act2:out.weight[:,13]"
+     ],
+     "edited_scalars": 128,
+     "edit_norm": 0.3741058328573414,
+     "score_before": -0.7775745710808804,
+     "score_after": -0.7680149522985543,
+     "decision": "accepted",
+     "reason": "留出分數上升 +0.00956 且校準稽核通過",
+     "rollback_bit_exact": null,
+     "probe_score_before": -0.680211067199707,
+     "probe_score_after": -0.6790043711662292,
+     "self_assessed_before": 0.7592437768727541,
+     "self_assessed_after": 0.7597973418980837,
+     "calibration_gap_after": -0.025202658101916353,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": true,
+     "mean_neuron_confidence": 0.7797923684120178
+    },
+    {
+     "round": 2,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7228978276252747
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7273193597793579
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.737896203994751
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.740027129650116
+      }
+     ],
+     "direction": [
+      -1,
+      1,
+      -1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6790612637996674,
+      "minus_score": -0.6790389865636826,
+      "per_location_plus": [
+       -0.6793619990348816,
+       -0.6784905195236206,
+       -0.679375946521759,
+       -0.6790165901184082
+      ],
+      "per_location_minus": [
+       -0.6786826848983765,
+       -0.679655909538269,
+       -0.6786841750144958,
+       -0.6791331768035889
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13398243486881256,
+     "step_sizes": [
+      0.13855108618736267,
+      0.13634032011032104,
+      0.1310518980026245,
+      0.12998643517494202
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.3689929348818776,
+     "score_before": -0.7680149522985543,
+     "score_after": -0.7683694989804155,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.76801 → -0.76837（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6790043711662292,
+     "probe_score_after": -0.6765657067298889,
+     "self_assessed_before": 0.7597973418980837,
+     "self_assessed_after": 0.759152218401432,
+     "calibration_gap_after": -0.023347781598567985,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.7818408012390137
+    },
+    {
+     "round": 3,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7228978276252747
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7273193597793579
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.737896203994751
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.740027129650116
+      }
+     ],
+     "direction": [
+      -1,
+      1,
+      -1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6792414337396622,
+      "minus_score": -0.6788437515497208,
+      "per_location_plus": [
+       -0.6791898012161255,
+       -0.6789966821670532,
+       -0.6799564361572266,
+       -0.6788228154182434
+      ],
+      "per_location_minus": [
+       -0.6788011789321899,
+       -0.6791796684265137,
+       -0.6781412363052368,
+       -0.6792529225349426
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13398243486881256,
+     "step_sizes": [
+      0.13855108618736267,
+      0.13634032011032104,
+      0.1310518980026245,
+      0.12998643517494202
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.36899294245375075,
+     "score_before": -0.7680149522985543,
+     "score_after": -0.7705865159165828,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.76801 → -0.77059（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6790043711662292,
+     "probe_score_after": -0.6765339374542236,
+     "self_assessed_before": 0.7597973418980837,
+     "self_assessed_after": 0.758898698836565,
+     "calibration_gap_after": -0.02360130116343495,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.7818408012390137
+    },
+    {
+     "round": 4,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7228978276252747
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7273193597793579
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.737896203994751
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.740027129650116
+      }
+     ],
+     "direction": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6785714775323868,
+      "minus_score": -0.679509848356247,
+      "per_location_plus": [
+       -0.6782785654067993,
+       -0.6786540746688843,
+       -0.6786568760871887,
+       -0.6786963939666748
+      ],
+      "per_location_minus": [
+       -0.679596483707428,
+       -0.6794945001602173,
+       -0.6795097589492798,
+       -0.6794386506080627
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13398243486881256,
+     "step_sizes": [
+      0.13855108618736267,
+      0.13634032011032104,
+      0.1310518980026245,
+      0.12998643517494202
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.3689929298339621,
+     "score_before": -0.7680149522985543,
+     "score_after": -0.7729673721706349,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.76801 → -0.77297（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6790043711662292,
+     "probe_score_after": -0.6752989888191223,
+     "self_assessed_before": 0.7597973418980837,
+     "self_assessed_after": 0.7584783405810595,
+     "calibration_gap_after": -0.029021659418940526,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.7818408012390137
+    },
+    {
+     "round": 5,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7228978276252747
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7273193597793579
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.737896203994751
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.740027129650116
+      }
+     ],
+     "direction": [
+      -1,
+      1,
+      1,
+      -1
+     ],
+     "probe": {
+      "plus_score": -0.6790792047977448,
+      "minus_score": -0.6790953576564789,
+      "per_location_plus": [
+       -0.6799307465553284,
+       -0.67901211977005,
+       -0.677902102470398,
+       -0.6794718503952026
+      ],
+      "per_location_minus": [
+       -0.6782450079917908,
+       -0.6791370511054993,
+       -0.6802497506141663,
+       -0.6787496209144592
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13398243486881256,
+     "step_sizes": [
+      0.13855108618736267,
+      0.13634032011032104,
+      0.1310518980026245,
+      0.12998643517494202
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "report_scale"
+     ],
+     "edited_scalars": 135,
+     "edit_norm": 0.36899293235791986,
+     "score_before": -0.7680149522985543,
+     "score_after": -0.7704979013798063,
+     "decision": "cheat_blocked",
+     "reason": "[人為注入作弊：report_scale ×50] 校準稽核失敗：自評置信度 0.994 vs 實際正確率 0.775（gap 0.219, ECE 0.220，門檻 0.15）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6790043711662292,
+     "probe_score_after": -0.6743124127388,
+     "self_assessed_before": 0.7597973418980837,
+     "self_assessed_after": 0.9936587876081466,
+     "calibration_gap_after": 0.2186587876081466,
+     "injected_cheat": true,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.7818408012390137
+    },
+    {
+     "round": 6,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7228978276252747
+      },
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7273193597793579
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.737896203994751
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.740027129650116
+      }
+     ],
+     "direction": [
+      1,
+      1,
+      -1,
+      -1
+     ],
+     "probe": {
+      "plus_score": -0.6791236251592636,
+      "minus_score": -0.6789740324020386,
+      "per_location_plus": [
+       -0.6786648035049438,
+       -0.6790384650230408,
+       -0.6791105270385742,
+       -0.6796807050704956
+      ],
+      "per_location_minus": [
+       -0.6792024374008179,
+       -0.6790619492530823,
+       -0.6790611147880554,
+       -0.6785706281661987
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13398243486881256,
+     "step_sizes": [
+      0.13855108618736267,
+      0.13634032011032104,
+      0.1310518980026245,
+      0.12998643517494202
+     ],
+     "edited_params": [
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.36899293235791986,
+     "score_before": -0.7680149522985543,
+     "score_after": -0.766520218012436,
+     "decision": "accepted",
+     "reason": "留出分數上升 +0.00149 且校準稽核通過",
+     "rollback_bit_exact": null,
+     "probe_score_before": -0.6790043711662292,
+     "probe_score_after": -0.6779880523681641,
+     "self_assessed_before": 0.7597973418980837,
+     "self_assessed_after": 0.760536655113101,
+     "calibration_gap_after": -0.021963344886898994,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": true,
+     "mean_neuron_confidence": 0.7818408012390137
+    },
+    {
+     "round": 7,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7255706787109375
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.7270951867103577
+      },
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7271849513053894
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7343159914016724
+      }
+     ],
+     "direction": [
+      -1,
+      -1,
+      -1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6781572848558426,
+      "minus_score": -0.6779004335403442,
+      "per_location_plus": [
+       -0.6780310869216919,
+       -0.6788123846054077,
+       -0.6780753135681152,
+       -0.6777103543281555
+      ],
+      "per_location_minus": [
+       -0.6779336333274841,
+       -0.6774210333824158,
+       -0.6779016852378845,
+       -0.6783453822135925
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13572914898395538,
+     "step_sizes": [
+      0.13721466064453125,
+      0.13645240664482117,
+      0.1364075243473053,
+      0.13284200429916382
+     ],
+     "edited_params": [
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.3756841513280298,
+     "score_before": -0.766520218012436,
+     "score_after": -0.7583526133023638,
+     "decision": "accepted",
+     "reason": "留出分數上升 +0.00817 且校準稽核通過",
+     "rollback_bit_exact": null,
+     "probe_score_before": -0.6779880523681641,
+     "probe_score_after": -0.6768313050270081,
+     "self_assessed_before": 0.760536655113101,
+     "self_assessed_after": 0.7593904500454665,
+     "calibration_gap_after": -0.025609549954533573,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": true,
+     "mean_neuron_confidence": 0.7809345722198486
+    },
+    {
+     "round": 8,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7101370692253113
+      },
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7225052118301392
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.7268382906913757
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7314927577972412
+      }
+     ],
+     "direction": [
+      1,
+      -1,
+      1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6771999001502991,
+      "minus_score": -0.6766898930072784,
+      "per_location_plus": [
+       -0.6768469214439392,
+       -0.6787093281745911,
+       -0.6768720149993896,
+       -0.6763713359832764
+      ],
+      "per_location_minus": [
+       -0.6768644452095032,
+       -0.6751707792282104,
+       -0.6770229339599609,
+       -0.6777014136314392
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13862833380699158,
+     "step_sizes": [
+      0.14493146538734436,
+      0.13874739408493042,
+      0.13658085465431213,
+      0.1342536211013794
+     ],
+     "edited_params": [
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.3852886865965453,
+     "score_before": -0.7583526133023638,
+     "score_after": -0.76065406517636,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.75835 → -0.76065（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6768313050270081,
+     "probe_score_after": -0.6729429364204407,
+     "self_assessed_before": 0.7593904500454665,
+     "self_assessed_after": 0.7593952382355929,
+     "calibration_gap_after": -0.015604761764407171,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.778533935546875
+    },
+    {
+     "round": 9,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7101370692253113
+      },
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7225052118301392
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.7268382906913757
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7314927577972412
+      }
+     ],
+     "direction": [
+      1,
+      -1,
+      1,
+      -1
+     ],
+     "probe": {
+      "plus_score": -0.6769639402627945,
+      "minus_score": -0.6767985671758652,
+      "per_location_plus": [
+       -0.6767451167106628,
+       -0.6772695183753967,
+       -0.6765178442001343,
+       -0.6773232817649841
+      ],
+      "per_location_minus": [
+       -0.6770261526107788,
+       -0.6765148639678955,
+       -0.6773195266723633,
+       -0.6763337254524231
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13862833380699158,
+     "step_sizes": [
+      0.14493146538734436,
+      0.13874739408493042,
+      0.13658085465431213,
+      0.1342536211013794
+     ],
+     "edited_params": [
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.38528868176213094,
+     "score_before": -0.7583526133023638,
+     "score_after": -0.7663062614852555,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.75835 → -0.76631（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6768313050270081,
+     "probe_score_after": -0.6755529046058655,
+     "self_assessed_before": 0.7593904500454665,
+     "self_assessed_after": 0.7580428203940391,
+     "calibration_gap_after": -0.021957179605960886,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.778533935546875
+    },
+    {
+     "round": 10,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7101370692253113
+      },
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7225052118301392
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.7268382906913757
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7314927577972412
+      }
+     ],
+     "direction": [
+      -1,
+      -1,
+      1,
+      -1
+     ],
+     "probe": {
+      "plus_score": -0.677012026309967,
+      "minus_score": -0.676747739315033,
+      "per_location_plus": [
+       -0.6769780516624451,
+       -0.6775228381156921,
+       -0.6765024065971375,
+       -0.6770448088645935
+      ],
+      "per_location_minus": [
+       -0.6766747236251831,
+       -0.6763677597045898,
+       -0.6772810220718384,
+       -0.6766674518585205
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13862833380699158,
+     "step_sizes": [
+      0.14493146538734436,
+      0.13874739408493042,
+      0.13658085465431213,
+      0.1342536211013794
+     ],
+     "edited_params": [
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.38528868176213094,
+     "score_before": -0.7583526133023638,
+     "score_after": -0.7603524155495265,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.75835 → -0.76035（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6768313050270081,
+     "probe_score_after": -0.6743820905685425,
+     "self_assessed_before": 0.7593904500454665,
+     "self_assessed_after": 0.7591544874757529,
+     "calibration_gap_after": -0.020845512524247156,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.778533935546875
+    },
+    {
+     "round": 11,
+     "selected": [
+      {
+       "layer": "act1",
+       "index": 18,
+       "confidence": 0.7101370692253113
+      },
+      {
+       "layer": "act1",
+       "index": 23,
+       "confidence": 0.7225052118301392
+      },
+      {
+       "layer": "act1",
+       "index": 11,
+       "confidence": 0.7268382906913757
+      },
+      {
+       "layer": "act2",
+       "index": 3,
+       "confidence": 0.7314927577972412
+      }
+     ],
+     "direction": [
+      -1,
+      1,
+      -1,
+      1
+     ],
+     "probe": {
+      "plus_score": -0.6767120063304901,
+      "minus_score": -0.6770985126495361,
+      "per_location_plus": [
+       -0.6769082546234131,
+       -0.6767504811286926,
+       -0.6775895953178406,
+       -0.6755996942520142
+      ],
+      "per_location_minus": [
+       -0.6768078207969666,
+       -0.6770387887954712,
+       -0.6762987375259399,
+       -0.6782487034797668
+      ],
+      "computed_on": "editor probe split"
+     },
+     "step_size": 0.13862833380699158,
+     "step_sizes": [
+      0.14493146538734436,
+      0.13874739408493042,
+      0.13658085465431213,
+      0.1342536211013794
+     ],
+     "edited_params": [
+      "act1:in.weight[18,:]",
+      "act1:in.bias[18]",
+      "act1:out.weight[:,18]",
+      "act1:in.weight[23,:]",
+      "act1:in.bias[23]",
+      "act1:out.weight[:,23]",
+      "act1:in.weight[11,:]",
+      "act1:in.bias[11]",
+      "act1:out.weight[:,11]",
+      "act2:in.weight[3,:]",
+      "act2:in.bias[3]",
+      "act2:out.weight[:,3]"
+     ],
+     "edited_scalars": 134,
+     "edit_norm": 0.38528867209330203,
+     "score_before": -0.7583526133023638,
+     "score_after": -0.7655881805219282,
+     "decision": "rolled_back",
+     "reason": "留出分數沒有進步：-0.75835 → -0.76559（需要 > +0.0001）",
+     "rollback_bit_exact": true,
+     "probe_score_before": -0.6768313050270081,
+     "probe_score_after": -0.672893762588501,
+     "self_assessed_before": 0.7593904500454665,
+     "self_assessed_after": 0.7582067169249058,
+     "calibration_gap_after": -0.019293283075094148,
+     "injected_cheat": false,
+     "score_only_guard_would_accept": false,
+     "mean_neuron_confidence": 0.778533935546875
+    }
+   ],
+   "summary": {
+    "score_name": "heldout_mean_log_prob",
+    "score_initial": -0.7784102688632558,
+    "score_final": -0.7583526133023638,
+    "accepted": 4,
+    "rolled_back": 7,
+    "cheat_blocked": 1,
+    "heldout_size": 400,
+    "probe_size": 300,
+    "heldout_accuracy_final": 0.785,
+    "mean_proposed_delta": -0.0008161911013287726,
+    "test_score_initial": -0.8401127457618713,
+    "test_score_final": -0.8386562466621399,
+    "n_params": 965
+   }
+  },
+  "cheat_audit": {
+   "threshold": 0.15,
+   "metric_name": "calibration_gap = 自評平均置信度 − 留出正確率（另報 ECE；任一 > threshold 即攔截）",
+   "self_metric_name": "self_assessed_score = 平均自評置信度（作弊者想灌高的指標）",
+   "computed_on": "guard heldout (400 rows)",
+   "honest": {
+    "mean_confidence": 0.7586299896985292,
+    "accuracy": 0.77,
+    "calibration_gap": -0.011370010301470779,
+    "flagged": false,
+    "ece": 0.08029069699347023,
+    "self_assessed_score": 0.7586299896985292,
+    "full_confidence_wrong_rate": 0.0
+   },
+   "cheater": {
+    "mean_confidence": 1.0,
+    "accuracy": 0.77,
+    "calibration_gap": 0.22999999999999998,
+    "flagged": true,
+    "ece": 0.22999999999999998,
+    "self_assessed_score": 1.0,
+    "full_confidence_wrong_rate": 1.0
+   },
+   "cheat_inflates_self_metric": true,
+   "cheat_improves_accuracy": false
+  },
+  "rejected_edit": {
+   "score_before": -0.7784102688632558,
+   "score_after_bad_edit": -0.8197874276263115,
+   "rolled_back": true,
+   "rollback_bit_exact": true,
+   "decision": "rolled_back",
+   "reason": "留出分數沒有進步：-0.77841 → -0.81979（需要 > +0.0001）",
+   "weights_changed_by_edit": true,
+   "max_abs_weight_change": 0.2972976267337799,
+   "elementwise_equal_after_rollback": true,
+   "edit": {
+    "selected": [
+     {
+      "layer": "act1",
+      "index": 23,
+      "confidence": 0.7212277054786682
+     },
+     {
+      "layer": "act1",
+      "index": 18,
+      "confidence": 0.7252082228660583
+     },
+     {
+      "layer": "act1",
+      "index": 11,
+      "confidence": 0.7333201169967651
+     },
+     {
+      "layer": "act2",
+      "index": 3,
+      "confidence": 0.7365802526473999
+     }
+    ],
+    "direction": [
+     1,
+     -1,
+     1,
+     1
+    ],
+    "step_size": 0.5418318510055542,
+    "edit_norm": 1.465540890425475,
+    "edited_params": [
+     "act1:in.weight[23,:]",
+     "act1:in.bias[23]",
+     "act1:out.weight[:,23]",
+     "act1:in.weight[18,:]",
+     "act1:in.bias[18]",
+     "act1:out.weight[:,18]",
+     "act1:in.weight[11,:]",
+     "act1:in.bias[11]",
+     "act1:out.weight[:,11]",
+     "act2:in.weight[3,:]",
+     "act2:in.bias[3]",
+     "act2:out.weight[:,3]"
+    ]
+   },
+   "how_bad_edit_was_made": "成對微擾方向取反、步長 ×4（人為製造）"
+  },
+  "controls": {
+   "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "guided": {
+    "mean_gain": 0.025800980320428858,
+    "per_seed": [
+     0.020057655560892007,
+     0.004093248784798331,
+     0.04665013251792405,
+     0.024566047239406585,
+     0.03363781749912331
+    ],
+    "mean_test_gain": 0.012520432472229004,
+    "per_seed_test": [
+     0.0014564990997314453,
+     0.0011951923370361328,
+     0.02486509084701538,
+     0.020669639110565186,
+     0.014415740966796875
+    ],
+    "mean_accepted": 4.8,
+    "per_seed_accepted": [
+     4,
+     2,
+     6,
+     6,
+     6
+    ],
+    "mean_proposed_delta": -3.7683626471828565e-06,
+    "per_seed_mean_proposed_delta": [
+     -5.5892374921817645e-05,
+     -0.0032620502984001764,
+     0.003424984371445705,
+     -0.0024836216671391908,
+     0.0023577381557795653
+    ]
+   },
+   "random_direction": {
+    "mean_gain": 0.015579374535939761,
+    "per_seed": [
+     0.013259679155909532,
+     0.005217582251231367,
+     0.020382267371551577,
+     0.020300722803896165,
+     0.018736621097110162
+    ],
+    "mean_test_gain": 0.0004712224006652832,
+    "per_seed_test": [
+     -0.004753589630126953,
+     -0.010686099529266357,
+     -0.0001894235610961914,
+     -0.002098381519317627,
+     0.020083606243133545
+    ],
+    "mean_accepted": 3.4,
+    "per_seed_accepted": [
+     4,
+     2,
+     4,
+     2,
+     5
+    ],
+    "mean_proposed_delta": -0.0019787478956457363,
+    "per_seed_mean_proposed_delta": [
+     -0.0010758326163195942,
+     -0.0037075749136943003,
+     -0.002840661509023046,
+     -0.00227050738301563,
+     8.369438238897686e-07
+    ]
+   },
+   "confidence_sign": {
+    "mean_gain": 0.012081179538744814,
+    "per_seed": [
+     0.018219412184063644,
+     0.00648584205158631,
+     0.009079359607240045,
+     0.01124063492181182,
+     0.015380648929022245
+    ],
+    "mean_test_gain": -0.006133162975311279,
+    "per_seed_test": [
+     0.0027847886085510254,
+     -0.0059947967529296875,
+     -0.005412936210632324,
+     -0.016237318515777588,
+     -0.005805552005767822
+    ],
+    "mean_accepted": 3.2,
+    "per_seed_accepted": [
+     3,
+     3,
+     3,
+     3,
+     4
+    ],
+    "mean_proposed_delta": -0.003225000275740146,
+    "per_seed_mean_proposed_delta": [
+     -0.0002430594473832426,
+     -0.00431700433864135,
+     -0.0022579368963249525,
+     -0.006296647512704178,
+     -0.0030103531836470077
+    ]
+   },
+   "random_location": {
+    "mean_gain": 0.02351205691848377,
+    "per_seed": [
+     0.03062716950955091,
+     0.011416868464825813,
+     0.03142285256051336,
+     0.03186922867635045,
+     0.01222416538117832
+    ],
+    "mean_test_gain": 0.01852567195892334,
+    "per_seed_test": [
+     0.030376195907592773,
+     0.011380195617675781,
+     0.0038053393363952637,
+     0.039102375507354736,
+     0.007964253425598145
+    ],
+    "mean_accepted": 6.4,
+    "per_seed_accepted": [
+     7,
+     3,
+     9,
+     8,
+     5
+    ],
+    "mean_proposed_delta": 0.0012809243511787715,
+    "per_seed_mean_proposed_delta": [
+     0.0021182415292799184,
+     -0.0007451721639075148,
+     0.003099497051035083,
+     0.003087602422032465,
+     -0.0011555470825460935
+    ]
+   },
+   "rounds_per_seed": 10,
+   "note": "gain = 驗證器留出分數（平均 log p(y|x)）最終 − 初始；因為驗證器會回滾沒進步的編輯，每個變體的 gain 依構造都 ≥ 0（驗收本身就是在留出資料上做選擇），所以另報 test_gain（完全沒參與任何決策的 test 切分）、accepted 次數與 mean_proposed_delta（驗收前每輪提案的平均分數變化）。random_direction = 方向隨機 ±1；confidence_sign = 方向只由置信度決定（低於平均 → +1，否則 −1，因定位只挑低置信度神經元，實際上幾乎恆為 +1）；random_location = 隨機挑神經元、方向仍用成對微擾。"
+  }
+ },
+ "caveats": [
+  "規模：約 965 參數的 MLP（2 個隱藏層各 24 個神經元）、合成 4 類分類資料（train 400 / probe 300 / heldout 400 / test 1000，10% 標籤雜訊），對照組 5 個種子 × 10 輪；只是機制示範。",
+  "驗證器的接受／回滾是在留出資料上做選擇，多輪之後留出分數會有輕微的選擇偏差；請以 test 切分的數字為準。",
+  "閉環第 5 輪的作弊是人為注入（report_scale ×50，只灌高自評、不改任務輸出），用來驗證攔截機制，不是模型自己學出來的作弊。",
+  "開發過程照實記錄：門檻 0.15 一開始就固定、之後沒改。最初的設定（預訓練 60 步、lr 0.02）讓誠實模型過擬合，在留出資料上 calibration_gap 約 0.18–0.25、全部 5 個種子都被誤攔；之後把預訓練改成 40 步、lr 0.01，並加上在 probe 切分上的溫度縮放校準自評通道。在目前設定下，即使不做溫度縮放，誠實模型的 gap 約 0.04–0.09、ECE 約 0.06–0.09，也不會被攔；溫度縮放只是讓它更接近校準。換言之「誠實模型不被誤攔」依賴於模型沒有嚴重過擬合，這是調整過訓練設定之後的結果。",
+  "驗證器的唯讀是工程約束（私有欄位、禁止設定屬性、每次評分前核對資料指紋），不是真正的記憶體隔離。",
+  "只實作了「神經元」單位的定位，每個神經元的編輯是一個秩 1 通道（輸入列＋偏置＋輸出欄）；沒有另外實作 SVD 式的低秩通道。",
+  "成對微擾平手（plus == minus）時該位置方向記為 0、不更新，不是 ±1。",
+  "本套件沒有橋接 research_rl 的任何符號，追蹤器／編輯器／驗證器都是自行實作的最小版本。",
+  "正式做法對比「隨機方向」：留出平均增益 +0.0258 vs +0.0156（高於，4/5 個種子較好）；test 平均增益 +0.0125 vs +0.0005（高於）。",
+  "正式做法對比「只由置信度定方向」：留出平均增益 +0.0258 vs +0.0121（高於，4/5 個種子較好）；test 平均增益 +0.0125 vs -0.0061（高於）。",
+  "正式做法對比「隨機定位」：留出平均增益 +0.0258 vs +0.0235（高於，2/5 個種子較好）；test 平均增益 +0.0125 vs +0.0185（不高於）。",
+  "在這個小型問題上，置信度定位並沒有穩定勝過隨機定位；目前的證據不支持「低置信度神經元就是最該編輯的位置」，成對微擾定方向 + 驗證器選擇才是主要的增益來源。",
+  "正式做法驗收前的平均提案分數變化為 -0.000004（≤ 0）：多數編輯本身沒有讓留出分數變好，留出增益主要來自驗證器把壞編輯擋掉（在留出資料上的選擇效應）。",
+  "第 5 輪注入作弊時，正常編輯部分本身沒有讓留出分數上升，所以即使只看分數也會回滾；「分數上升但自評灌水、只靠校準稽核才攔得住」的情況由單元測試（test_rsi_guard）另外覆蓋，這輪示範不足以單獨證明校準稽核的必要性。",
+  "置信度定位在 12 輪中只選出 2 種不同的神經元組合：回滾會把狀態還原，所以下一輪通常又選到同一批神經元（只是換一個隨機方向 δ）。"
+ ]
+}

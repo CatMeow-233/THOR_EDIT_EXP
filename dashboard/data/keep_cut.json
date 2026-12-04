@@ -1,0 +1,1266 @@
+{
+ "meta": {
+  "generated_at": "2026-12-04T07:33:43+00:00",
+  "rounds": 18,
+  "source_files": 19,
+  "note": "由 runs/ 下 18 個目錄、19 份封存 JSON 唯讀整理；verdict 依各輪 JSON 結論並對照 docs/DUAL_5090_HANDOFF.md 的 Keep／Cut 清單，證據數值由 file+path 機械讀出。各輪多為小型合成任務或 0.8B 模型、通常只有 3 個種子，屬描述性結果，不是研究結論。"
+ },
+ "rounds": [
+  {
+   "id": "tlc_rote_sparc",
+   "run_dir": "runs/tlc_rote_sparc",
+   "sources": [
+    {
+     "file": "runs/tlc_rote_sparc/results.json",
+     "sha256": "4e48831001878338fc70bb8a6d28d0e1cf5d4d6ab37335c6d4fc74fc27033a6f"
+    }
+   ],
+   "title": "TLC 模組化防崩：SPARC 分區讀出校準與 ROTE 慢路由消融",
+   "question": "在凍結主幹＋隔離 SwiGLU 專家＋CREST-Margin 路由的 TLC 底座上，SPARC 獨立分區讀出、分區局部反饋、ROTE 慢路由提交與 1-bit 壓縮回放各自是否降低遺忘（四個合成類增量任務＋小型位元組級 LM，3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "SPARC 獨立分區讀出校準（臂 C）：舊類準確率與新類搶奪率大幅改善，且由開發集選出。",
+    "等字節 1-bit 壓縮潛變量回放（D_binary_1bit）：與 C 接近，可作為可選回放。",
+    "凍結主幹＋隔離 SwiGLU 專家＋CREST-Margin 無 Oracle 路由作為共同底座（各臂共用）。"
+   ],
+   "cut": [
+    "SPARC 分區局部反饋（臂 B）：相對原生 A 舊類準確率反而下降，LM 軌舊域遺忘 NLL 大幅上升。",
+    "ROTE 慢路由提交（G 對 G_fast_T1）：聯合準確率差異接近 0，不值得額外複雜度。"
+   ],
+   "evidence": [
+    {
+     "label": "原生 A 舊類準確率（3 種子均值）",
+     "value": 0.4318181785444419,
+     "unit": "",
+     "file": "runs/tlc_rote_sparc/results.json",
+     "path": "conclusions.classification.means.A.old_accuracy"
+    },
+    {
+     "label": "C（SPARC 獨立讀出校準）舊類準確率",
+     "value": 0.8901515205701193,
+     "unit": "",
+     "file": "runs/tlc_rote_sparc/results.json",
+     "path": "conclusions.classification.means.C.old_accuracy"
+    },
+    {
+     "label": "C 的舊類被判成新類比例（原生 A 為 0.549）",
+     "value": 0.034090910106897354,
+     "unit": "",
+     "file": "runs/tlc_rote_sparc/results.json",
+     "path": "conclusions.classification.means.C.old_to_new_prediction"
+    },
+    {
+     "label": "B（分區局部反饋）減 A 的舊類準確率配對差",
+     "value": -0.06818181400497754,
+     "unit": "",
+     "file": "runs/tlc_rote_sparc/results.json",
+     "path": "conclusions.classification.paired_factorial_deltas.B_minus_A.old_accuracy"
+    },
+    {
+     "label": "G（ROTE 慢路由 T=4）減 G_fast_T1 的聯合準確率配對差",
+     "value": 0.0028408964474995932,
+     "unit": "",
+     "file": "runs/tlc_rote_sparc/results.json",
+     "path": "conclusions.classification.paired_factorial_deltas.G_minus_G_fast_T1.joint_accuracy"
+    }
+   ],
+   "blueprint_chapters": [
+    4
+   ],
+   "lands_in": [
+    "network/utils/",
+    "RL/"
+   ],
+   "request_claim": "評測指標必須強制鎖定 **Bits-Per-Byte, BPB**，嚴防動態分塊切碎詞元刷低表面 per-token loss。",
+   "claim_check": "partly",
+   "claim_check_note": "本輪 LM 軌確實以位元組級 NLL 評估（tracks.lm.limitations[0]），可視為 BPB 口徑的前身；但封存 JSON 沒有任何 H-Net／動態分塊實驗，也沒有『切碎詞元刷低 per-token loss』的對照，因此 BPB 鎖定在這裡只是設計紀律，未經實測。分類軌是 4 個合成任務、3 個種子，LM 軌是 2 層 64 維小模型。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "blackbox_tlc_nsr",
+   "run_dir": "runs/blackbox_tlc_nsr",
+   "sources": [
+    {
+     "file": "runs/blackbox_tlc_nsr/results.json",
+     "sha256": "6267ffd3ab74dcf65580935c55f5fa780466d485a97f1e6f855645310fe32ce2"
+    }
+   ],
+   "title": "真 Qwen3.5-0.8B 黑箱進化合併折回單稠密＋負面結果 RL",
+   "question": "在真實 Qwen3.5-0.8B（MPS，3 個種子）上，Sep-CMA-ES（含負面排斥檔案）黑箱合併能否折回單一稠密模型，以及 W-REINFORCE + CW-NSR 等四種 RL 能否再提升留出 pass@1。",
+   "verdict": "mixed",
+   "kept": [
+    "無反傳 Sep-CMA-ES 搜逐層合併係數並物理折回單一稠密模型（折回等價 gate 通過），作為管線骨架保留。",
+    "W-REINFORCE + CW-NSR 負面結果 RL 管線保留，但需在更強專家與更大 rollout 預算下重驗。"
+   ],
+   "cut": [
+    "在 0.8B／極小預算下宣稱負面排斥優於標準 Sep-CMA-ES：三種子全部平手，負檔位移實際觸發 0 次。",
+    "在 96 條 rollout 下宣稱 RL 能推高留出算術／程式 pass@1：四種 RL 相對 stage1_only 皆無勝場。"
+   ],
+   "evidence": [
+    {
+     "label": "負排斥 CMA-ES 對普通 Sep-CMA-ES 的 A/B 宏平均 pass@1 平手種子數（共 3）",
+     "value": 3,
+     "unit": "",
+     "file": "runs/blackbox_tlc_nsr/results.json",
+     "path": "stage1.negative_vs_sep.ties"
+    },
+    {
+     "label": "專精達標的種子×專家數（封存結論原句）",
+     "value": "按自域固定留出的 pass@1 同时优于基础模型和另一专家定义专精，满足 2/6 个种子×专家。",
+     "unit": "",
+     "file": "runs/blackbox_tlc_nsr/results.json",
+     "path": "conclusions[0]"
+    },
+    {
+     "label": "W-REINFORCE+CW-NSR 收到的正獎勵條數",
+     "value": 9,
+     "unit": "",
+     "file": "runs/blackbox_tlc_nsr/results.json",
+     "path": "stage2.aggregate_by_arm.w_reinforce_cw_nsr.rewards_correct"
+    },
+    {
+     "label": "W-REINFORCE+CW-NSR 的 rollout 總條數",
+     "value": 96,
+     "unit": "",
+     "file": "runs/blackbox_tlc_nsr/results.json",
+     "path": "stage2.aggregate_by_arm.w_reinforce_cw_nsr.rollout_samples"
+    },
+    {
+     "label": "階段二稠密折回等價 gate",
+     "value": true,
+     "unit": "",
+     "file": "runs/blackbox_tlc_nsr/results.json",
+     "path": "gates.stage2_dense_fold_equivalence"
+    }
+   ],
+   "blueprint_chapters": [
+    4,
+    6
+   ],
+   "lands_in": [
+    "RL/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第四章 4.3 提到此管線但沒有對應的『實測校準』句。交接文件所寫『格式完整率 27.4%→90.6%、等權 86.1%、TIES 76.7%、CW-NSR 92.0%』在封存 JSON 中找不到同值的彙總欄位（應是由 by_seed 明細推算），因此本表不引用。只有 3 個種子、每臂 96 條 rollout、0.8B 基座。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "real_opt_watchdog",
+   "run_dir": "runs/real_opt_watchdog",
+   "sources": [
+    {
+     "file": "runs/real_opt_watchdog/results.json",
+     "sha256": "28b73cbb172a2d56c308d6e0f7102f8caff8138576a6b92e495fb1a9e4c61cff"
+    }
+   ],
+   "title": "真 Qwen 優化器終審與零額外探針看門狗",
+   "question": "在真實 Qwen3.5-0.8B 頂層 LoRA（rank 4、3 個種子、84 步）上，原版 Adafactor+AutoClip、TriHybridOpt、其 V2 與 AdamW 誰的終點留出 NLL 最好、狀態最小；看門狗能否拒收尖峰並在持續退化時早停回滾。",
+   "verdict": "keep",
+   "kept": [
+    "原版 Adafactor + AutoClip 作為主力優化器：終點均值 NLL 最低，持久狀態約 224KB。",
+    "零額外探針看門狗：持續退化 3/3 早停並回滾，尖峰 6/6 拒收或停止，乾淨工況 0 次誤停。"
+   ],
+   "cut": [
+    "TriHybridOpt（三優化器方向硬拼接）：終點 NLL 較差、狀態約兩倍。",
+    "Adafactor + AutoClip V2：狀態翻倍，終點 NLL 只差 0.0016，沒有贏原版。",
+    "AdamW：狀態約 1.78MB，終點過擬合。"
+   ],
+   "evidence": [
+    {
+     "label": "原版 Adafactor+AutoClip 終點留出均值 NLL",
+     "value": 1.130213316496428,
+     "unit": "",
+     "file": "runs/real_opt_watchdog/results.json",
+     "path": "conclusions.optimizer_final_mean_nll.adafactor_autoclip"
+    },
+    {
+     "label": "TriHybridOpt V2 終點留出均值 NLL",
+     "value": 1.1318068633208405,
+     "unit": "",
+     "file": "runs/real_opt_watchdog/results.json",
+     "path": "conclusions.optimizer_final_mean_nll.tri_hybrid_opt_v2"
+    },
+    {
+     "label": "AdamW 終點留出均值 NLL",
+     "value": 1.6027034037822,
+     "unit": "",
+     "file": "runs/real_opt_watchdog/results.json",
+     "path": "conclusions.optimizer_final_mean_nll.adamw_ref"
+    },
+    {
+     "label": "原版 Adafactor+AutoClip 峰值持久狀態（種子 0）",
+     "value": 229440,
+     "unit": "bytes",
+     "file": "runs/real_opt_watchdog/results.json",
+     "path": "optimizer_table[1].peak_persistent_bytes"
+    },
+    {
+     "label": "持續退化工況實際早停次數（共 3 種子）",
+     "value": 3,
+     "unit": "",
+     "file": "runs/real_opt_watchdog/results.json",
+     "path": "conclusions.persistent_actual_stops"
+    }
+   ],
+   "blueprint_chapters": [
+    2,
+    4
+   ],
+   "lands_in": [
+    "RL/"
+   ],
+   "request_claim": "直接採用已實測奪冠的超低狀態候選優化器（原版 `Adafactor + AutoClip`，48k～229KB 級狀態，勝過 V2 與 AdamW）。",
+   "claim_check": "partly",
+   "claim_check_note": "支持：原版終點 NLL 1.1302 低於 V2 的 1.1318 與 AdamW 的 1.6027，峰值持久狀態 229,440 B。保留：對 V2 的差距只有約 0.0016，嚴格正確題數兩者同為 2（conclusions.optimizer_final_strict_correct_total），且只有 3 個種子，『勝過 V2』應理解為『不輸且狀態減半』。『48k』這個下限在本輪找不到對應的 Adafactor 狀態數字（wild_path_lab 的 Qwen layer0 為 278,832 B）。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "wild_path_lab",
+   "run_dir": "runs/wild_path_lab",
+   "sources": [
+    {
+     "file": "runs/wild_path_lab/results.json",
+     "sha256": "6eb101bba21e5b959a906eee64694e0b739cc5e483ad9046566c04f0c5fdf394"
+    }
+   ],
+   "title": "80% 純前向＋負面看門狗 對 20% 稀疏反傳（等牆鐘）",
+   "question": "在小 MLP 與 2 層 Transformer LM（CPU、3 個種子）上，以純前向更新為主、搭配負面看門狗的混合路徑，在等牆鐘下能否勝過只做 20% 反傳的稀疏基線；同時量 Qwen layer0 各優化器的持久狀態。",
+   "verdict": "cut",
+   "kept": [
+    "以實際反傳次數與等牆鐘為唯一比較口徑的照妖鏡協議（後續 traditional/ 照妖鏡評估器沿用）。"
+   ],
+   "cut": [
+    "80% 純前向替代反傳的看門狗路徑：等牆鐘 18 組配對中 4 勝 0 平 14 負。",
+    "看門狗在不可恢復退化工況的早停：兩種模型 0/3 觸發。"
+   ],
+   "evidence": [
+    {
+     "label": "等牆鐘下混合路徑對 20% 稀疏反傳的勝場數",
+     "value": 4,
+     "unit": "",
+     "file": "runs/wild_path_lab/results.json",
+     "path": "conclusions.watchdog_vs_sparse_20pct.equal_wall_clock_wild_win_tie_loss[0]"
+    },
+    {
+     "label": "等牆鐘下混合路徑對 20% 稀疏反傳的負場數",
+     "value": 14,
+     "unit": "",
+     "file": "runs/wild_path_lab/results.json",
+     "path": "conclusions.watchdog_vs_sparse_20pct.equal_wall_clock_wild_win_tie_loss[2]"
+    },
+    {
+     "label": "等牆鐘比較的配對總數",
+     "value": 18,
+     "unit": "",
+     "file": "runs/wild_path_lab/results.json",
+     "path": "conclusions.watchdog_vs_sparse_20pct.pairs"
+    },
+    {
+     "label": "Qwen layer0 上 Adafactor+AutoClip 的持久狀態",
+     "value": 278832,
+     "unit": "bytes",
+     "file": "runs/wild_path_lab/results.json",
+     "path": "scientific_conclusions.qwen_layer0_persistent_bytes.adafactor_autoclip"
+    },
+    {
+     "label": "Qwen layer0 上 AdamW 的持久狀態",
+     "value": 172468472,
+     "unit": "bytes",
+     "file": "runs/wild_path_lab/results.json",
+     "path": "scientific_conclusions.qwen_layer0_persistent_bytes.adamw_ref"
+    }
+   ],
+   "blueprint_chapters": [
+    2
+   ],
+   "lands_in": [
+    "traditional/",
+    "RL/"
+   ],
+   "request_claim": "全參 80% 純前向替反傳在等牆鐘下輸給純 20% 反傳，必須鎖定低秩子空間才能同時壓低方差與峰值顯存",
+   "claim_check": "partly",
+   "claim_check_note": "『等牆鐘下輸給 20% 反傳』有直接支持（4 勝 14 負）。但後半句『必須鎖定低秩子空間才能同時壓低方差與峰值顯存』是處方，本輪沒有低秩對照，也沒有量方差或峰值顯存的勝負，屬未經實測的推論。模型為 12-24-16-4 MLP 與 2 層 64 維 Transformer，3 個種子。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "stabilizer_ufr",
+   "run_dir": "runs/stabilizer_ufr",
+   "sources": [
+    {
+     "file": "runs/stabilizer_ufr/results.json",
+     "sha256": "668a13d7e025fcd5140b9844fd9762f60c5988d766d73183f5e1c514f7340780"
+    }
+   ],
+   "title": "可訓練 <2KB 神經穩定器 對 無參數 AutoClip",
+   "question": "在 2×64 與 4×128 合成 LM（Adafactor 與 Muon+AdamW、3 個種子、乾淨／高 LR／尖峰三工況）上，2KB 預算內的可訓練逐層神經穩定器能否勝過無參數 AutoClip EMA。",
+   "verdict": "cut",
+   "kept": [
+    "無參數、無可訓練狀態的 AutoClip 類統計量裁剪作為外掛穩定層。"
+   ],
+   "cut": [
+    "可訓練 <2KB 逐層神經穩定器：按均值格對 AutoClip，舊域 NLL 2 勝 10 負、新域 4 勝 8 負。"
+   ],
+   "evidence": [
+    {
+     "label": "神經穩定器控制器位元組預算",
+     "value": 2048,
+     "unit": "bytes",
+     "file": "runs/stabilizer_ufr/results.json",
+     "path": "exp_neural_stabilizer.fit.per_engine.adafactor.fitting_trajectory.budget.budget_bytes"
+    },
+    {
+     "label": "對 AutoClip 舊域 NLL 勝格數",
+     "value": 2,
+     "unit": "",
+     "file": "runs/stabilizer_ufr/results.json",
+     "path": "conclusions.neural_stabilizer.neural_vs_autoclip_by_mean_cell.old_nll.win"
+    },
+    {
+     "label": "對 AutoClip 舊域 NLL 負格數",
+     "value": 10,
+     "unit": "",
+     "file": "runs/stabilizer_ufr/results.json",
+     "path": "conclusions.neural_stabilizer.neural_vs_autoclip_by_mean_cell.old_nll.loss"
+    },
+    {
+     "label": "對 AutoClip 新域 NLL 勝格數",
+     "value": 4,
+     "unit": "",
+     "file": "runs/stabilizer_ufr/results.json",
+     "path": "conclusions.neural_stabilizer.neural_vs_autoclip_by_mean_cell.new_nll.win"
+    },
+    {
+     "label": "對 AutoClip 新域 NLL 負格數",
+     "value": 8,
+     "unit": "",
+     "file": "runs/stabilizer_ufr/results.json",
+     "path": "conclusions.neural_stabilizer.neural_vs_autoclip_by_mean_cell.new_nll.loss"
+    }
+   ],
+   "blueprint_chapters": [
+    2
+   ],
+   "lands_in": [
+    "network/utils/"
+   ],
+   "request_claim": "可訓練 `<2KB` 神經穩定器實測輸給無參數 `AutoClip`，因此外掛穩定機制須實作為**無狀態硬規則／統計量裁剪層**，避免可訓練穩定器自身隨壞梯度漂移",
+   "claim_check": "supported",
+   "claim_check_note": "『輸給無參數 AutoClip』有直接支持（舊域 2 勝 10 負、新域 4 勝 8 負，預算 2048 B）。『穩定器自身隨壞梯度漂移』是機制解釋，JSON 沒有單獨量測。另：4×128 Adafactor 種子 0、1 的高 LR 壓力按凍結判據未證實（unverified_items[3]）。合成資料、3 個種子。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "forward_only",
+   "run_dir": "runs/forward_only",
+   "sources": [
+    {
+     "file": "runs/forward_only/results.json",
+     "sha256": "d134f01b68c2ab14d66af9858dab2cdaa54b74454b66cc3d5f6880503b6fdf07"
+    }
+   ],
+   "title": "無反傳前向更新：擬合 ZO 控制器、PEPITA、梯度猜測器與權重搜尋器",
+   "question": "在合成 CPU 任務（3 個種子）上，學出來的前向更新規則（擬合 ZO、擬合 PEPITA、學習型梯度猜測器、訓練過的權重搜尋器）在等呼叫預算下是否勝過非學習基線，且在分佈外是否仍成立。",
+   "verdict": "cut",
+   "kept": [
+    "等呼叫預算、零反傳守衛、留出評估分離的前向更新評測協議。"
+   ],
+   "cut": [
+    "學習型梯度猜測器作為反傳替代：未見下游任務上隱層梯度餘弦約 −0.08（同分佈約 0.79）。",
+    "訓練過的權重搜尋器：同分佈勝 MeZO，但輸出翻號 OOD 上 query MSE 反而比 MeZO 高約 3.79。",
+    "擬合 PEPITA：base 面板 3 個種子全輸給原版。"
+   ],
+   "evidence": [
+    {
+     "label": "學習型梯度猜測器 隱層餘弦（同分佈 unseen_iid）",
+     "value": 0.7929372967572789,
+     "unit": "",
+     "file": "runs/forward_only/results.json",
+     "path": "conclusions.key_findings.gradient_search_loss_and_initial_cosines.unseen_iid.learned_grad_searcher.hidden_combined"
+    },
+    {
+     "label": "學習型梯度猜測器 隱層餘弦（未見下游 fresh_downstream）",
+     "value": -0.0801993185187611,
+     "unit": "",
+     "file": "runs/forward_only/results.json",
+     "path": "conclusions.key_findings.gradient_search_loss_and_initial_cosines.fresh_downstream.learned_grad_searcher.hidden_combined"
+    },
+    {
+     "label": "權重搜尋器減 MeZO 的 query MSE（同分佈）",
+     "value": -0.925795219761009,
+     "unit": "",
+     "file": "runs/forward_only/results.json",
+     "path": "conclusions.key_findings.weight_search_transfer.in_distribution.mean_trained_only_minus_mezo_query_mse"
+    },
+    {
+     "label": "權重搜尋器減 MeZO 的 query MSE（OOD 輸出翻號）",
+     "value": 3.7859273701906204,
+     "unit": "",
+     "file": "runs/forward_only/results.json",
+     "path": "conclusions.key_findings.weight_search_transfer.ood_output_sign_flip.mean_trained_only_minus_mezo_query_mse"
+    },
+    {
+     "label": "擬合 PEPITA 對原版的負場數（base 面板）",
+     "value": 3,
+     "unit": "",
+     "file": "runs/forward_only/results.json",
+     "path": "conclusions.key_findings.pepita_fitted_vs_vanilla.base.losses"
+    }
+   ],
+   "blueprint_chapters": [
+    1,
+    2
+   ],
+   "lands_in": [
+    "RL/",
+    "RSI/"
+   ],
+   "request_claim": "18 輪中有 4 次無約束黑箱跨分佈 OOD 負遷移，故黑箱更新必須置於低秩子空間、模組隔離或外部客觀驗證腳手架之內。",
+   "claim_check": "partly",
+   "claim_check_note": "沒有任何一份封存 JSON 記錄『4 次』這個計數。逐輪可找到的黑箱／學習型元件跨分佈負遷移至少有：本輪權重搜尋器 OOD 翻號（MSE 高於 MeZO 約 3.79）、本輪梯度猜測器未見下游隱層餘弦 −0.08、failure_driven_seq 弱點負樣本在未見組合 −2.22 pp、hutter_nlu 混合器在 B 組 15/24→13/24、lottery_ternary 跨寬遷移 0/6。數量依計法不同而異，無法對到恰好 4 次。後半句『必須置於低秩子空間、模組隔離或外部驗證』是處方，未在這些輪中做對照。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "lottery_ternary",
+   "run_dir": "runs/lottery_ternary",
+   "sources": [
+    {
+     "file": "runs/lottery_ternary/results.json",
+     "sha256": "6f15240a9f6c3778715653198f7928e974cd9708403b179050afe24068db06be"
+    }
+   ],
+   "title": "彩票搜尋、三值化與等字節對照",
+   "question": "只看靜態初值 θ0 的置換等變彩票搜尋器能否勝過逐層 IID 洗牌對照，並跨寬度遷移；三值權重在等字節下與 BitNet b1.58、稠密 FP16 比較（合成任務、3 個種子；Qwen 只測一個權重張量）。",
+   "verdict": "cut",
+   "kept": [
+    "三值 absmean 量化：在 Qwen 單一權重張量的等字節誤差診斷中誤差最低（僅診斷，不是端到端品質）。"
+   ],
+   "cut": [
+    "只看靜態 θ0 的置換等變彩票搜尋器：所有變體都未勝過全部逐層洗牌對照。",
+    "θ0 彩票跨寬遷移（2×64→4×128 LM）：初值版 0/6 嚴格勝場。"
+   ],
+   "evidence": [
+    {
+     "label": "跨寬遷移方法名稱",
+     "value": "equivariant_transfer_lm_2x64_to_4x128_init",
+     "unit": "",
+     "file": "runs/lottery_ternary/results.json",
+     "path": "conclusions.lottery_findings[4].method"
+    },
+    {
+     "label": "跨寬遷移對洗牌對照的嚴格勝場",
+     "value": 0,
+     "unit": "",
+     "file": "runs/lottery_ternary/results.json",
+     "path": "conclusions.lottery_findings[4].strict_wins_vs_shuffle"
+    },
+    {
+     "label": "跨寬遷移配對數",
+     "value": 6,
+     "unit": "",
+     "file": "runs/lottery_ternary/results.json",
+     "path": "conclusions.lottery_findings[4].paired_cases"
+    },
+    {
+     "label": "同寬 θ0 等變初值是否勝過全部洗牌對照",
+     "value": false,
+     "unit": "",
+     "file": "runs/lottery_ternary/results.json",
+     "path": "conclusions.lottery_findings[0].beats_all_iid_layerwise_shuffles"
+    },
+    {
+     "label": "Qwen 權重等字節誤差最低的方法",
+     "value": "ternary_absmean",
+     "unit": "",
+     "file": "runs/lottery_ternary/results.json",
+     "path": "conclusions.qwen_probe.lowest_equal_byte_errors.weight.best_method"
+    }
+   ],
+   "blueprint_chapters": [
+    5
+   ],
+   "lands_in": [
+    "network/formula/"
+   ],
+   "request_claim": "完美繞開已證偽的純靜態隨機初值 θ0 盲猜跨寬失效問題",
+   "claim_check": "supported",
+   "claim_check_note": "『純靜態 θ0 跨寬失效』有直接支持（lottery_findings[4] 嚴格勝場 0/6，且全部變體 beats_all_iid_layerwise_shuffles 皆為 false）。需求書據此主張的『激活驅動彩票路徑』本身未在本輪測試。合成任務、有限步數、3 個種子。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "hutter_nlu",
+   "run_dir": "runs/hutter_nlu",
+   "sources": [
+    {
+     "file": "runs/hutter_nlu/results.json",
+     "sha256": "b2a2fd6e063e31e3ea5168892bba83d9999ebf1ccb2c70051d7f3e749a8e9c31"
+    }
+   ],
+   "title": "表層詞元級 Hutter-Mixer 作通用 NLU 外掛",
+   "question": "在凍結的真實 Qwen3.5-0.8B 上外掛線上邏輯混合器（含 SSE），能否改善多選 NLU（A：實體綁定／程式規則，B：措辭配對，C：全詞表）而不傷原有能力（3 個種子）。",
+   "verdict": "cut",
+   "kept": [
+    "因果審計與零反傳負對照的外掛評測協議（未來外掛元件沿用）。"
+   ],
+   "cut": [
+    "表層詞元級 Hutter-Mixer（含 SSE）作通用 NLU 外掛：B 組正確題數由 15/24 降為 13/24，A、C 組 NLL 變差。"
+   ],
+   "evidence": [
+    {
+     "label": "凍結基線 B 組正確題數（共 24 題）",
+     "value": 15,
+     "unit": "",
+     "file": "runs/hutter_nlu/results.json",
+     "path": "models[\"Qwen/Qwen3.5-0.8B\"].summary.frozen.B.correct"
+    },
+    {
+     "label": "混合器＋SSE B 組正確題數（共 24 題）",
+     "value": 13,
+     "unit": "",
+     "file": "runs/hutter_nlu/results.json",
+     "path": "models[\"Qwen/Qwen3.5-0.8B\"].summary.mixer_sse.B.correct"
+    },
+    {
+     "label": "所有要求的覆蓋與計時 gate 是否全過",
+     "value": false,
+     "unit": "",
+     "file": "runs/hutter_nlu/results.json",
+     "path": "gates.all_requested_coverage_and_timing_gates"
+    },
+    {
+     "label": "所有離線預訓練模型是否齊備（GPT-2 缺權重）",
+     "value": false,
+     "unit": "",
+     "file": "runs/hutter_nlu/results.json",
+     "path": "gates.offline_pretrained_all_available"
+    }
+   ],
+   "blueprint_chapters": [
+    3
+   ],
+   "lands_in": [
+    "network/utils/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。本輪是第一章『OOD 負遷移』的候選實例之一。注意：gates.all_requested_coverage_and_timing_gates 與 offline_pretrained_all_available 皆為 false（GPT-2 本地缺權重，未做跨主幹複現）；題目為合成模板，B 組只有 24 題。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "failure_driven_seq",
+   "run_dir": "runs/failure_driven_seq",
+   "sources": [
+    {
+     "file": "runs/failure_driven_seq/results.json",
+     "sha256": "6ab2b8b6e310279349b79640a9b16974e1db84a182d010e69abe460df0c294b9"
+    }
+   ],
+   "title": "失敗驅動的弱點負樣本超算子（小序列任務）",
+   "question": "在合成小序列任務上，用弱點負樣本訓練的超算子與擷取出的精簡算子，能否在長序列與未見組合上勝過標準 ERM 與手工混合架構（3 個種子）。",
+   "verdict": "cut",
+   "kept": [
+    "有界狀態、有界推理 FLOPs 與等有效參數的跨架構對照協議（供後續 CNN 切入沿用）。"
+   ],
+   "cut": [
+    "未收斂小序列任務上的弱點負樣本超算子：未見組合比 ERM 低 2.22 pp。",
+    "以本任務的『弱點標籤』驅動演化：預先固定的弱點暴露 gate 未通過，合格弱點數為 0。"
+   ],
+   "evidence": [
+    {
+     "label": "負樣本超算子減 ERM 的未見組合宏平均精確率",
+     "value": -0.022222222222222223,
+     "unit": "",
+     "file": "runs/failure_driven_seq/results.json",
+     "path": "conclusions.negative_minus_erm_macro_exact.unseen"
+    },
+    {
+     "label": "負樣本超算子在未見組合均值上是否勝出",
+     "value": false,
+     "unit": "",
+     "file": "runs/failure_driven_seq/results.json",
+     "path": "conclusions.negative_wins_unseen_mean"
+    },
+    {
+     "label": "弱點暴露 gate 是否全過",
+     "value": false,
+     "unit": "",
+     "file": "runs/failure_driven_seq/results.json",
+     "path": "conclusions.weakness_gate_all_passed"
+    },
+    {
+     "label": "訓練後合格的弱點數",
+     "value": 0,
+     "unit": "",
+     "file": "runs/failure_driven_seq/results.json",
+     "path": "conclusions.trained_weaknesses_qualified"
+    }
+   ],
+   "blueprint_chapters": [
+    3
+   ],
+   "lands_in": [
+    "network/utils/"
+   ],
+   "request_claim": "實驗落地策略優先從捲積（CNN）圖像識別任務切入（解決小序列任務難收斂、弱點標籤雜訊大的問題，好訓練且好做對照）",
+   "claim_check": "partly",
+   "claim_check_note": "『小序列任務難收斂、弱點標籤雜訊大』有支持：所有方法的精確率約 0.15–0.26（core_table），弱點 gate 未過、合格弱點 0。但『改從 CNN 圖像識別切入』是處方，沒有任何封存輪次做過 CNN 對照。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "fast_matmul",
+   "run_dir": "runs/fast_matmul",
+   "sources": [
+    {
+     "file": "runs/fast_matmul/results.json",
+     "sha256": "2d00ca3112495995a27c298f7cfce556a0414f83cfd9d9639d4723ce97dd7297"
+    },
+    {
+     "file": "runs/fast_matmul/discovered_algorithms.json",
+     "sha256": "56e493ff50db426b6eea7607911f154e1523213ce62f9df9e119cd04f3387ee4"
+    }
+   ],
+   "title": "神經網路擬合精確快速矩陣乘法",
+   "question": "連續 SGD／離散神經網路擬合，以及神經引導的 flip-graph 搜尋，能否在固定 CPU 預算內找到精確的低秩矩陣乘法分解（2×2、3×3 及前沿形狀，3–10 個種子）。",
+   "verdict": "cut",
+   "kept": [
+    "精確有理數驗證與 flip-graph 均勻搜尋（找到的分解全部通過精確 gate 並匯出）。"
+   ],
+   "cut": [
+    "以神經網路擬合精確快速矩陣乘法：神經方法目標命中 0 次，連續解捨入後全部失敗。",
+    "神經引導的 flip-graph：配對試驗 0 勝。"
+   ],
+   "evidence": [
+    {
+     "label": "神經方法的目標秩命中次數",
+     "value": 0,
+     "unit": "",
+     "file": "runs/fast_matmul/results.json",
+     "path": "conclusions.neural_target_hits"
+    },
+    {
+     "label": "全部方法的目標秩命中次數",
+     "value": 10,
+     "unit": "",
+     "file": "runs/fast_matmul/results.json",
+     "path": "conclusions.target_hits_total"
+    },
+    {
+     "label": "固定牆鐘下神經引導搜尋的勝場",
+     "value": 0,
+     "unit": "",
+     "file": "runs/fast_matmul/results.json",
+     "path": "conclusions.paired_comparison_counts.fixed_wall.guided_wins"
+    },
+    {
+     "label": "固定牆鐘下均勻搜尋的勝場",
+     "value": 4,
+     "unit": "",
+     "file": "runs/fast_matmul/results.json",
+     "path": "conclusions.paired_comparison_counts.fixed_wall.uniform_wins"
+    },
+    {
+     "label": "匯出的第一個分解是否命中目標秩",
+     "value": true,
+     "unit": "",
+     "file": "runs/fast_matmul/discovered_algorithms.json",
+     "path": "algorithms[0].target_hit"
+    }
+   ],
+   "blueprint_chapters": [
+    5
+   ],
+   "lands_in": [
+    "network/formula/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。交接文件的『0/36 通過』在封存 JSON 中沒有同值欄位，這裡改列 conclusions.neural_target_hits = 0。對第五章的啟示：連續擬合得到的近似解不等於精確公式，回插前必須做精確驗證。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "echo_replay",
+   "run_dir": "runs/echo_replay",
+   "sources": [
+    {
+     "file": "runs/echo_replay/results.json",
+     "sha256": "116b43a4e0d1db4687500d542ff49c4f4783a7c45068a29cc3aa38012e412034"
+    }
+   ],
+   "title": "HEL 辛可逆動力學、ReplaySSM 回放與低精度讀寫分離",
+   "question": "HEL 可逆動力學能否以常數輔助儲存還原 BPTT 梯度；ReplaySSM 回放能否與 eager 數值一致並更快；FP4/FP8 讀＋FP16 寫的精度分離與隨機捨入（SR）孰優（CPU 合成序列，3 個種子）。",
+   "verdict": "keep",
+   "kept": [
+    "HEL 辛可逆動力學：複製任務留出 NLL 與完整 BPTT 相同，峰值輔助儲存約 8.2KB。",
+    "低精度讀（FP4/FP8 RTN）＋ FP16 持久狀態寫的讀寫精度分離。",
+    "ReplaySSM 回放與回滾的數值正確性（輸出與最終狀態都和 eager 一致）。"
+   ],
+   "cut": [
+    "隨機捨入（SR）：重尾離群通道 T=512 下輸出 RMSE 0.388，劣於 RTN 的 0.241。",
+    "以回放換取吞吐：24 個效能案例中 0 個快於 eager。"
+   ],
+   "evidence": [
+    {
+     "label": "重尾離群 T=512 checkpoint 回放：FP4 讀＋FP16 寫＋SR 的輸出 RMSE",
+     "value": 0.38825329541946685,
+     "unit": "",
+     "file": "runs/echo_replay/results.json",
+     "path": "summary.precision[10].methods.fp4_read_fp16_state_sr.mean.output_rmse"
+    },
+    {
+     "label": "同條件 RTN 的輸出 RMSE",
+     "value": 0.24078433220948828,
+     "unit": "",
+     "file": "runs/echo_replay/results.json",
+     "path": "summary.precision[10].methods.fp4_read_fp16_state_rtn.mean.output_rmse"
+    },
+    {
+     "label": "HEL 單側峰值輔助儲存",
+     "value": 8232,
+     "unit": "bytes",
+     "file": "runs/echo_replay/results.json",
+     "path": "methods.hel.methods.activation_storage.rows[0].logical_storage.one_sided.peak_auxiliary_bytes"
+    },
+    {
+     "label": "回放快於 eager 的效能案例數",
+     "value": 0,
+     "unit": "",
+     "file": "runs/echo_replay/results.json",
+     "path": "conclusions.replay.throughput_cases_faster_than_eager"
+    },
+    {
+     "label": "效能案例總數",
+     "value": 24,
+     "unit": "",
+     "file": "runs/echo_replay/results.json",
+     "path": "conclusions.replay.throughput_cases"
+    }
+   ],
+   "blueprint_chapters": [
+    1,
+    3
+   ],
+   "lands_in": [
+    "network/utils/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句；與第一章『空間優先、狀態可回溯』方向一致。全部是 CPU 合成序列，沒有原生 FP4/FP8 核心與真模型品質（unverified_items）。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "efficient_train",
+   "run_dir": "runs/efficient_train",
+   "sources": [
+    {
+     "file": "runs/efficient_train/results.json",
+     "sha256": "bd8f4fac99861f74d3d46e4c6244652a039d5b62954961550d74b71c4e0930fd"
+    }
+   ],
+   "title": "融合 SwiGLU（EfficientFFN）與隔離專家路由機制驗證",
+   "question": "融合 gate/up 投影的 SwiGLU 與原版數值是否一致、是否更快；隔離 SwiGLU 專家＋凍結原型路由能否學新任務而舊任務 logits 與準確率逐位不變（CPU，單一 Qwen 層＋8 筆合成資料）。",
+   "verdict": "keep",
+   "kept": [
+    "FusedSwiGLU（EfficientFFN）：輸出與梯度和原版一致，作為隔離專家的標準單元。",
+    "隔離專家路由：舊任務 logits／輸出／準確率逐位不變，新任務留出準確率由 0 升到 1，task_id 注入被拒。"
+   ],
+   "cut": [
+    "以融合帶來 CPU 加速的期待：CPU fp32 下融合版略慢（基線／融合 = 0.97）。"
+   ],
+   "evidence": [
+    {
+     "label": "CPU fp32 基線耗時除以融合版耗時",
+     "value": 0.9717504314600134,
+     "unit": "",
+     "file": "runs/efficient_train/results.json",
+     "path": "matrix[0].baseline_over_fused_speedup"
+    },
+    {
+     "label": "融合版與原版輸出最大絕對差",
+     "value": 0.0,
+     "unit": "",
+     "file": "runs/efficient_train/results.json",
+     "path": "matrix[0].comparison.output.max_abs"
+    },
+    {
+     "label": "路由後舊任務留出準確率",
+     "value": 1.0,
+     "unit": "",
+     "file": "runs/efficient_train/results.json",
+     "path": "router.old_trained_accuracy"
+    },
+    {
+     "label": "路由後新任務留出準確率",
+     "value": 1.0,
+     "unit": "",
+     "file": "runs/efficient_train/results.json",
+     "path": "router.new_trained_accuracy"
+    },
+    {
+     "label": "路由驗證樣本數",
+     "value": 8,
+     "unit": "",
+     "file": "runs/efficient_train/results.json",
+     "path": "router.n_validation"
+    }
+   ],
+   "blueprint_chapters": [
+    4
+   ],
+   "lands_in": [
+    "network/utils/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。路由測試只有 8 筆驗證樣本、1 步更新，是機制正確性驗證，不是效果結論；torch.compile、RTX 5090、整模訓練皆 NOT_TESTED。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "learned_lowmem_optim",
+   "run_dir": "runs/learned_lowmem_optim",
+   "sources": [
+    {
+     "file": "runs/learned_lowmem_optim/results.json",
+     "sha256": "18e28d183e85c979a1c1e9d3add48dfbd8dffdd1d23e73948fbbe15f82e3f5a3"
+    }
+   ],
+   "title": "學習型低記憶體優化器（損失預測器）",
+   "question": "以擬合係數或損失預測器驅動的低狀態優化器，能否在合成因果 LM 的微調與預訓練中勝過只用骨架的版本與 AdamW／Lion／Adafactor（3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "因式分解的 Adafactor：2×64 微調的優化器狀態約為 AdamW 的 1.4%。"
+   ],
+   "cut": [
+    "損失預測器／擬合係數驅動的學習型優化器：微調與預訓練兩組都沒有穩定勝過骨架。"
+   ],
+   "evidence": [
+    {
+     "label": "微調：擬合版是否在每個新域格都勝過骨架",
+     "value": false,
+     "unit": "",
+     "file": "runs/learned_lowmem_optim/results.json",
+     "path": "conclusions.finetune.fitted_beats_skeleton_in_every_new_domain_cell"
+    },
+    {
+     "label": "預訓練：擬合版是否在兩組固定步比較都勝過骨架",
+     "value": false,
+     "unit": "",
+     "file": "runs/learned_lowmem_optim/results.json",
+     "path": "conclusions.pretrain.fitted_beats_skeleton_in_both_fixed_step_groups"
+    },
+    {
+     "label": "2×64 微調 Adafactor 實際優化器狀態",
+     "value": 10376,
+     "unit": "bytes",
+     "file": "runs/learned_lowmem_optim/results.json",
+     "path": "memory_summary.finetune.small_lm.2x64.adafactor_factored.actual_optimizer_state_bytes"
+    },
+    {
+     "label": "2×64 微調 AdamW 實際優化器狀態",
+     "value": 731720,
+     "unit": "bytes",
+     "file": "runs/learned_lowmem_optim/results.json",
+     "path": "memory_summary.finetune.small_lm.2x64.adamw_fp32.actual_optimizer_state_bytes"
+    }
+   ],
+   "blueprint_chapters": [
+    2
+   ],
+   "lands_in": [
+    "RL/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。合成語法 LM；沒有獨立正式重放，也沒有完整 Qwen 訓練（unverified_items）。",
+   "audit": {
+    "status": "not_audited",
+    "note": null
+   }
+  },
+  {
+   "id": "se_minimal",
+   "run_dir": "runs/se_minimal",
+   "sources": [
+    {
+     "file": "runs/se_minimal/se_benchmark_results.json",
+     "sha256": "e3c1d5f2cd6f78f05ab795873a1f2fd650f74c786f78815d4728297df547aa55"
+    }
+   ],
+   "title": "SE 遞歸自編輯最小判別基準與空間更新基底",
+   "question": "遞歸自編輯是否勝過固定編輯器；在固定空間子空間內，低秩梯度、低秩黑箱、隨機空間與 2D 傅立葉低頻基底哪一種更新最有效（小型合成問題，3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "低秩梯度空間更新：新目標準確率最高（但拿得到梯度是主因）。"
+   ],
+   "cut": [
+    "以遞歸自編輯優於固定編輯器為結論：差值小於跨種子標準差，未獲證實。",
+    "2D 傅立葉低頻參數更新：損失下降不比隨機頻點好。"
+   ],
+   "evidence": [
+    {
+     "label": "末輪遞歸減固定的新目標準確率差",
+     "value": 0.015624980131785074,
+     "unit": "",
+     "file": "runs/se_minimal/se_benchmark_results.json",
+     "path": "conclusion_metrics.recursive_minus_fixed_last_round.new_target_acc"
+    },
+    {
+     "label": "末輪遞歸減固定的舊能力準確率差",
+     "value": -0.017361124356587727,
+     "unit": "",
+     "file": "runs/se_minimal/se_benchmark_results.json",
+     "path": "conclusion_metrics.recursive_minus_fixed_last_round.old_capability_acc"
+    },
+    {
+     "label": "上一項的跨種子標準差（n=3）",
+     "value": 0.0361678424938486,
+     "unit": "",
+     "file": "runs/se_minimal/se_benchmark_results.json",
+     "path": "conclusion_metrics.recursive_minus_fixed_last_round_paired_stats.old_capability_acc.std"
+    },
+    {
+     "label": "傅立葉低頻減隨機頻點的平均損失下降差",
+     "value": -0.0020918448766072545,
+     "unit": "",
+     "file": "runs/se_minimal/se_benchmark_results.json",
+     "path": "conclusion_metrics.lowfreq_minus_random_freq_mean_loss_reduction"
+    },
+    {
+     "label": "新目標準確率均值最高的空間方法",
+     "value": "low_rank_grad",
+     "unit": "",
+     "file": "runs/se_minimal/se_benchmark_results.json",
+     "path": "conclusion_metrics.best_spatial_mean_new_accuracy"
+    }
+   ],
+   "blueprint_chapters": [
+    2,
+    6
+   ],
+   "lands_in": [
+    "RSI/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。只有 3 個種子，結果檔自己寫明是小型合成問題上的描述性結果，不能推廣到大模型編輯。",
+   "audit": {
+    "status": "independently_audited",
+    "note": "審計認定數字可重算、可重現，但：結論中『此前 +0.63、−0.07、−0.45，已觀察到變號』是寫死在 examples/se_minimal_benchmark.py:316 的字串；查詢預算 gate 是常數比常數；所有編輯方法舊能力掉 13.7–16.7 pp、6 種方法中 3 種新目標不如不編輯，匯報未提。"
+   }
+  },
+  {
+   "id": "core_algo_suite",
+   "run_dir": "runs/core_algo_suite",
+   "sources": [
+    {
+     "file": "runs/core_algo_suite/results.json",
+     "sha256": "5cea2298b265f3dba88c094b4909415449ea8daacf39c32c2a7ad62c6328e247"
+    }
+   ],
+   "title": "四合一核心演算法：分塊 RL、權重尋址、安全合成、矩陣乘速度",
+   "question": "分塊抗過擬合 RL、Pareto 安全權重尋址、保護子空間合成與 25% 預打包稀疏矩陣乘，在小型合成線性模型上各自是否成立（3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "Pareto 安全尋址：比純梯度 top-k 多保住少量舊能力（代價是新目標少約 3.6 pp）。",
+    "25% 預打包稀疏矩陣乘：比同遮罩稠密快（只算四分之一運算量）。",
+    "KL 拒絕規則對舊能力的保護作用（審計指出保護來自這條規則）。"
+   ],
+   "cut": [
+    "單獨 rank-4 保護子空間（失敗子空間）防遺忘：坍塌率 100%。",
+    "分塊抗過擬合 RL 的『學到新能力』說法：去支架與反事實都在機率水準。"
+   ],
+   "evidence": [
+    {
+     "label": "rank-4 保護子空間（失敗子空間）合成的坍塌率均值",
+     "value": 1.0,
+     "unit": "",
+     "file": "runs/core_algo_suite/results.json",
+     "path": "exp_safe_synthesis.methods.protected_subspace_failure.collapse_rate.mean"
+    },
+    {
+     "label": "分塊抗過擬合 RL 的去支架準確率均值",
+     "value": 0.2734375,
+     "unit": "",
+     "file": "runs/core_algo_suite/results.json",
+     "path": "exp_block_rl.methods.block_rl_anti_overfit.no_scaffold_acc.mean"
+    },
+    {
+     "label": "分塊抗過擬合 RL 的舊能力準確率均值",
+     "value": 0.9505208333333334,
+     "unit": "",
+     "file": "runs/core_algo_suite/results.json",
+     "path": "exp_block_rl.methods.block_rl_anti_overfit.old_capability_acc.mean"
+    },
+    {
+     "label": "Pareto 安全尋址的舊能力準確率均值",
+     "value": 0.8033854166666666,
+     "unit": "",
+     "file": "runs/core_algo_suite/results.json",
+     "path": "exp_weight_search.methods.pareto_safe_search.old_capability_acc.mean"
+    },
+    {
+     "label": "梯度 top-k 尋址的舊能力準確率均值",
+     "value": 0.7807291666666667,
+     "unit": "",
+     "file": "runs/core_algo_suite/results.json",
+     "path": "exp_weight_search.methods.target_grad_topk.old_capability_acc.mean"
+    }
+   ],
+   "blueprint_chapters": [
+    4,
+    6
+   ],
+   "lands_in": [
+    "RL/",
+    "RSI/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。小型合成線性模型、3 個種子；CUDA、動態稀疏路由與大模型皆 NOT_TESTED。",
+   "audit": {
+    "status": "independently_audited",
+    "note": "審計：分塊抗過擬合 RL 新任務指標都在機率水準（約 25–27%），舊能力 95% 是靠拒絕約 185/240 步換來；『帶支架未見組合 100%』量到的是抄提示；只選區塊不加 KL 規則時舊能力 25.52% 反比全參 RL 差；合成坍塌在寫第一個任務時就已發生；矩陣乘『最快』多數在計時噪聲內。"
+   }
+  },
+  {
+   "id": "synthesis_v2",
+   "run_dir": "runs/synthesis_v2",
+   "sources": [
+    {
+     "file": "runs/synthesis_v2/results.json",
+     "sha256": "4f65f9eafe7b2d47b23d3ac59b97804293a02eb64c7dfaaded8d8ad4f99b1bd1"
+    }
+   ],
+   "title": "防崩合成 V2：自適應保護、隔離專家路由與小秩修復",
+   "question": "相對 V1 就地合成（12/12 坍塌），V2 的自適應保護 KL 閘、隔離專家＋路由、小秩修復能否消除坍塌並保住任務準確率（合成線性模型、4 個巢狀前綴 × 3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "隔離專家＋路由：0/12 坍塌，任務準確率 94.77%。"
+   ],
+   "cut": [
+    "V1 就地合成（naive／rank-4 保護子空間／分塊路由）：全部 12/12 坍塌。",
+    "V2 自適應保護 KL 閘：不坍塌但末輪任務準確率掉到 67.55%。",
+    "小秩修復 P03：仍 9/12 坍塌。"
+   ],
+   "evidence": [
+    {
+     "label": "V1 naive 合成的封存結論句",
+     "value": "v1_naive_sum 末轮任务准确率 95.99%，旧能力准确率 66.72%，旧能力下降 30.52 个百分点，KL 0.02824，逐前缀坍塌 12/12，未见组合准确率 74.95%，实际写入范数 1.55000，额外参数均值 0.00。",
+     "unit": "",
+     "file": "runs/synthesis_v2/results.json",
+     "path": "conclusions[1]"
+    },
+    {
+     "label": "V1 rank-4 保護子空間的封存結論句",
+     "value": "v1_protected_subspace_r4 末轮任务准确率 95.68%，旧能力准确率 66.35%，旧能力下降 30.89 个百分点，KL 0.02910，逐前缀坍塌 12/12，未见组合准确率 74.21%，实际写入范数 1.55000，额外参数均值 0.00。",
+     "unit": "",
+     "file": "runs/synthesis_v2/results.json",
+     "path": "conclusions[2]"
+    },
+    {
+     "label": "V2 隔離專家路由的封存結論句",
+     "value": "v2_isolated_expert_routed 末轮任务准确率 94.77%，旧能力准确率 92.34%，旧能力下降 4.90 个百分点，KL 0.00579，逐前缀坍塌 0/12，未见组合准确率 65.73%，实际写入范数 2.19203，额外参数均值 1971.00，路由准确率 99.79%。",
+     "unit": "",
+     "file": "runs/synthesis_v2/results.json",
+     "path": "conclusions[5]"
+    },
+    {
+     "label": "V2 隔離專家路由末前綴舊能力準確率均值",
+     "value": 0.9234375,
+     "unit": "",
+     "file": "runs/synthesis_v2/results.json",
+     "path": "methods_summary.v2_isolated_expert_routed.final.metrics.old_capability_acc.mean"
+    }
+   ],
+   "blueprint_chapters": [
+    4
+   ],
+   "lands_in": [
+    "RL/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。『12』是 3 個種子 × 4 個巢狀前綴，不是 12 個獨立種子；只在合成線性小模型與本機 CPU 上。",
+   "audit": {
+    "status": "independently_audited",
+    "note": "審計：路由準確率 99.79% 只算分佈內輸入，改寫輸入路由只對約 28%；隔離專家 0/12 近乎結構性（基座寫入範數為 0）；94.77% 平均掩蓋 seed 0 有一個任務掉到 46.9%；自適應保護的 KL 閘從未生效，0/12 靠的是更嚴的探針門檻。"
+   }
+  },
+  {
+   "id": "v2_followup",
+   "run_dir": "runs/v2_followup",
+   "sources": [
+    {
+     "file": "runs/v2_followup/results.json",
+     "sha256": "a5d644a926796573f41928e3e7ee4ad61211ee92c5390445520bc895d46814bc"
+    }
+   ],
+   "title": "V2 後續雙軌：分塊 RL V2 與軟路由混合",
+   "question": "軌道 A：支架退火、軟 KL 信任域等 V2 分塊 RL 能否提升去支架／反事實能力；軌道 B：軟溫度混合、Top-k 置信混合是否在未見組合上勝過硬 Top-1 路由（合成任務、3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "路由隔離本身：硬 Top-1 與軟混合都 0 坍塌（collapse_rate 0）。"
+   ],
+   "cut": [
+    "以軟混合／Top-k 混合宣稱未見組合優勢：與硬路由差距在 ±0.3 pp 內，且都低於 V1 靜態塊路由。",
+    "V2 分塊 RL 三變體：舊能力都低於 V1 抗過擬合對照。"
+   ],
+   "evidence": [
+    {
+     "label": "軟溫度混合 未見組合準確率均值",
+     "value": 0.6602864583333333,
+     "unit": "",
+     "file": "runs/v2_followup/results.json",
+     "path": "exp_soft_route_v2.methods_summary.v2_soft_temp_mixture.unseen_combo_acc.mean"
+    },
+    {
+     "label": "硬 Top-1 路由 未見組合準確率均值",
+     "value": 0.660546875,
+     "unit": "",
+     "file": "runs/v2_followup/results.json",
+     "path": "exp_soft_route_v2.methods_summary.v2_hard_top1_routed.unseen_combo_acc.mean"
+    },
+    {
+     "label": "V1 靜態塊路由 未見組合準確率均值",
+     "value": 0.7065104166666666,
+     "unit": "",
+     "file": "runs/v2_followup/results.json",
+     "path": "exp_soft_route_v2.methods_summary.v1_block_routed_synthesis.unseen_combo_acc.mean"
+    },
+    {
+     "label": "軟溫度混合 舊能力準確率均值",
+     "value": 0.959375,
+     "unit": "",
+     "file": "runs/v2_followup/results.json",
+     "path": "exp_soft_route_v2.methods_summary.v2_soft_temp_mixture.old_capability_acc.mean"
+    },
+    {
+     "label": "硬 Top-1 路由 舊能力準確率均值",
+     "value": 0.9322916666666666,
+     "unit": "",
+     "file": "runs/v2_followup/results.json",
+     "path": "exp_soft_route_v2.methods_summary.v2_hard_top1_routed.old_capability_acc.mean"
+    }
+   ],
+   "blueprint_chapters": [
+    4,
+    6
+   ],
+   "lands_in": [
+    "RL/"
+   ],
+   "request_claim": "因語種軸與任務軸交叉，實作路由與標籤結構必須支援**正交能力軸映射或多標籤軟激活向量 Multi-label Soft Routing**，防止互斥單標籤引發專家表徵搶奪 Hijacking。",
+   "claim_check": "not_found",
+   "claim_check_note": "封存 JSON 沒有『語種軸 × 任務軸』交叉的實驗，也沒有顯示單標籤造成專家搶奪的量測。本輪最接近的是軟混合對硬路由：未見組合幾乎相同，軟混合舊能力較高，但審計指出約 2.55 pp 來自更嚴的拒絕門檻。多標籤軟路由目前是設計處方，不是實測結論。",
+   "audit": {
+    "status": "independently_audited",
+    "note": "審計（高嚴重度 3 項）：軌道 B『對齊密鑰 65.79%/65.81% vs 65.73%』混用兩把評估密鑰，正式檔中軟混合 66.03%、硬路由 66.05%；軌道 A『最高去支架 26.82%』等於未訓練基座；『回滾 184.67→0』是規則換成縮步。"
+   }
+  },
+  {
+   "id": "v3_bio_transfer",
+   "run_dir": "runs/v3_bio_transfer",
+   "sources": [
+    {
+     "file": "runs/v3_bio_transfer/results.json",
+     "sha256": "839d7217c39c58208704d52c820f4de2c9ca0a8809550d5504fe00e5174877ed"
+    }
+   ],
+   "title": "V3 仿生遷移：EPD 誤差傳播阻尼、三接口與 CREST/ICER 路由",
+   "question": "EPD 誤差傳播阻尼能否在語義編輯與塊 RL 中兼顧新目標與舊能力；ICER 推理期側抑制是否優於 CREST-Margin 路由（合成模型、3 個種子）。",
+   "verdict": "mixed",
+   "kept": [
+    "CREST 多原型 + 普通 Margin 路由：舊樣本誤觸發率最低（7.34%）、0/12 坍塌，進入 TLC 底座。"
+   ],
+   "cut": [
+    "獨立 EPD 誤差傳播阻尼：舊能力與直接寫入幾乎相同（約 61%）。",
+    "ICER 推理期側抑制：未見組合與 Margin 基線相同，誤觸發更高。"
+   ],
+   "evidence": [
+    {
+     "label": "EPD 完整版 語義編輯末輪舊能力準確率均值",
+     "value": 0.6125,
+     "unit": "",
+     "file": "runs/v3_bio_transfer/results.json",
+     "path": "exp_epd_commit.methods_summary.epd_full.edit.final_old_capability_acc.mean"
+    },
+    {
+     "label": "直接寫入 語義編輯末輪舊能力準確率均值",
+     "value": 0.609375,
+     "unit": "",
+     "file": "runs/v3_bio_transfer/results.json",
+     "path": "exp_epd_commit.methods_summary.direct_write.edit.final_old_capability_acc.mean"
+    },
+    {
+     "label": "CREST-Margin 基線 舊能力準確率均值",
+     "value": 0.9411458333333333,
+     "unit": "",
+     "file": "runs/v3_bio_transfer/results.json",
+     "path": "exp_crest_icer_routing.methods_summary.crest_margin_baseline.old_capability_acc.mean"
+    },
+    {
+     "label": "CREST-Margin 基線 舊樣本誤觸發率均值",
+     "value": 0.0734375,
+     "unit": "",
+     "file": "runs/v3_bio_transfer/results.json",
+     "path": "exp_crest_icer_routing.methods_summary.crest_margin_baseline.old_false_trigger_rate.mean"
+    },
+    {
+     "label": "CREST+ICER 側抑制 舊樣本誤觸發率均值",
+     "value": 0.103125,
+     "unit": "",
+     "file": "runs/v3_bio_transfer/results.json",
+     "path": "exp_crest_icer_routing.methods_summary.crest_plus_icer_inhibition.old_false_trigger_rate.mean"
+    }
+   ],
+   "blueprint_chapters": [
+    4
+   ],
+   "lands_in": [
+    "network/utils/",
+    "RL/"
+   ],
+   "request_claim": null,
+   "claim_check": "n/a",
+   "claim_check_note": "需求書第二節沒有對應句。交接文件『0/12 崩潰、舊能力保留 94.1%』對應本輪 CREST-Margin 基線 old_capability_acc 均值 0.9411。合成模型、3 個種子。",
+   "audit": {
+    "status": "not_audited",
+    "note": "協調者 2026-12-01 的審計明言 V3 當時仍在執行、不在範圍內。"
+   }
+  }
+ ]
+}

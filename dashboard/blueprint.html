@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>自演進神經網絡架構藍圖 · 看板</title>
+  <meta name="description" content="核心研究思想與新一代自演進神經網絡架構藍圖：框架樹、18 輪留存與淘汰、第五章公式蒸餾互動演示、第六章自權重編輯閉環（純靜態、離線可用）">
+  <!-- 只用本地樣式與腳本，沒有任何外部 CDN，離線雙擊即可開啟 -->
+  <link rel="stylesheet" href="blueprint/blueprint.css">
+  <!-- 主題初始化：在樣式套用前決定亮／暗色，避免閃爍 -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('blueprint-theme');
+        if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-theme', saved);
+      } catch (e) { /* 私密視窗等情況下忽略 */ }
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+
+  <!-- ===== 頂部列 ===== -->
+  <header class="topbar" role="banner">
+    <div class="topbar__row">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">藍圖</span>
+        <div style="min-width:0">
+          <h1 class="brand-title">自演進神經網絡架構藍圖</h1>
+          <p class="brand-sub" id="buildLabel">資料尚未載入</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="btnImport" title="載入另一份由打包工具產生的 blueprint-data.json">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V2m0 0L4.5 5.5M8 2l3.5 3.5M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="btn__label">匯入資料檔</span>
+        </button>
+        <button type="button" class="btn" id="btnReset" title="回到頁面內建的資料" hidden>
+          <span class="btn__label">回到內建資料</span>
+        </button>
+        <button type="button" class="btn" id="btnTheme" aria-label="切換亮色與暗色主題" title="切換亮色與暗色主題">
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13V1.5z" fill="currentColor"/><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <nav class="sectionnav" aria-label="章節導覽">
+      <div class="sectionnav__inner" id="sectionNav">
+        <a href="#overview">總覽</a>
+        <a href="#framework">框架樹</a>
+        <a href="#keepcut">18 輪留存／淘汰</a>
+        <a href="#formula">第五章 公式蒸餾</a>
+        <a href="#rsi">第六章 自編輯閉環</a>
+        <a href="#support">支撐模組</a>
+        <a href="#roadmap">路線與紅線</a>
+        <a href="#sources">資料來源</a>
+      </div>
+    </nav>
+  </header>
+
+  <!-- ===== 主要內容：由 blueprint/app.js 依資料狀態填入 ===== -->
+  <main id="main" class="page" tabindex="-1">
+    <noscript>
+      <div class="state state--error">
+        <div class="state__title">這個頁面需要 JavaScript</div>
+        <p>看板的圖表與互動都由本地腳本產生，請在瀏覽器啟用 JavaScript 後重新整理。</p>
+      </div>
+    </noscript>
+    <div class="state fullstate" id="bootState" role="status">
+      <div class="state__title">正在讀取資料…</div>
+      <p class="muted">如果這段文字一直沒有消失，代表頁面腳本沒有載入成功，請確認 <code>dashboard/blueprint/</code> 目錄與本頁放在一起。</p>
+    </div>
+  </main>
+
+  <!-- 資料包：由 dashboard/tools/build_blueprint_data.py 產生。檔案不存在時頁面會顯示產生方式 -->
+  <script src="data/blueprint-data.js"></script>
+  <script src="blueprint/charts.js"></script>
+  <script src="blueprint/ui.js"></script>
+  <script src="blueprint/content.js"></script>
+  <script src="blueprint/panels.js"></script>
+  <script src="blueprint/app.js"></script>
+</body>
+</html>

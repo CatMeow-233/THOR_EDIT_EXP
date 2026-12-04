@@ -1,0 +1,364 @@
+{
+ "meta": {
+  "package": "network",
+  "generated_at": "2026-12-04T08:11:52.548775+00:00",
+  "device": "cpu",
+  "torch": "2.13.0",
+  "python": "3.13.2",
+  "seed": 0,
+  "elapsed_sec": 1.532,
+  "scale_note": "network.utils 機制示範：單一種子、數百筆合成資料／數百位元組文字、數百到數萬參數，CPU。"
+ },
+ "results": {
+  "guard_norm": {
+   "has_parameters": false,
+   "has_buffers": false,
+   "state_dict_keys": 0,
+   "cases": [
+    {
+     "name": "normal_batch",
+     "input_norm": 11.768735885620117,
+     "output_norm": 11.768735885620117,
+     "rows_scaled": 0,
+     "nonfinite_replaced": 0,
+     "note": "正常輸入：相對門檻不觸發，輸出與輸入相同。"
+    },
+    {
+     "name": "one_row_x100",
+     "input_norm": 265.26470947265625,
+     "output_norm": 16.410245895385742,
+     "rows_scaled": 1,
+     "nonfinite_replaced": 0,
+     "note": "單列放大 100 倍：只有該列被縮到『中位數列範數 × 4』。"
+    },
+    {
+     "name": "nan_and_inf",
+     "input_norm": null,
+     "output_norm": 16.258394241333008,
+     "rows_scaled": 1,
+     "nonfinite_replaced": 2,
+     "note": "含 NaN 與 +Inf：NaN→0、+Inf→max_abs，再被列範數規則縮小。輸入範數非有限，記為 null。"
+    },
+    {
+     "name": "all_rows_x100",
+     "input_norm": 1176.87353515625,
+     "output_norm": 1176.87353515625,
+     "rows_scaled": 0,
+     "nonfinite_replaced": 0,
+     "note": "整批一起放大 100 倍：相對規則不會觸發（這是無歷史的代價）。"
+    },
+    {
+     "name": "all_rows_x100_with_abs_cap",
+     "input_norm": 1176.87353515625,
+     "output_norm": 80.0,
+     "rows_scaled": 16,
+     "nonfinite_replaced": 0,
+     "note": "同上，但設定列範數絕對上限 20：由絕對規則擋下。"
+    }
+   ],
+   "stateless_repeat_identical": true,
+   "autoclip_contrast": [
+    {
+     "history": "recorded_history",
+     "history_len": 5,
+     "clip_threshold": 0.007777177960992517,
+     "clip_factor": 1.0
+    },
+    {
+     "history": "history_x0.01",
+     "history_len": 5,
+     "clip_threshold": 0.004569422925469751,
+     "clip_factor": 0.6041253475033509
+    }
+   ],
+   "note": "StatelessGuardNorm 只用當下張量的列範數百分位數（空間軸）與絕對上限；AutoClip（research_rl.wild_path_lab.tri_hybrid_opt）用過去 clip_window 步的更新範數百分位數（時間軸），同一個梯度在不同歷史下被裁成不同大小。"
+  },
+  "bpb": {
+   "text_bytes": 69,
+   "text_chars": 43,
+   "coarse": {
+    "tokens": 7,
+    "loss_per_token": 8.70188149410699,
+    "bpb": 1.2736105644298723
+   },
+   "fine": {
+    "tokens": 69,
+    "loss_per_token": 0.8827995718659266,
+    "bpb": 1.2736105644298723
+   },
+   "dynamic_chunks_on_heldout": 4,
+   "train_bpb": 0.16123957824002128,
+   "train_bytes": 316,
+   "train_steps": 150,
+   "params": 41376,
+   "eval_split": "heldout",
+   "note": "同一個位元組模型、同一組逐位元組 NLL，只改切法：細切讓每詞元 loss 變小，但總 NLL 不變，BPB（分母為原始 UTF-8 位元組數）完全相同。留出文字 43 個字元、69 個位元組；模型只在 316 位元組的訓練文字上訓練。"
+  },
+  "arch_candidates": [
+   {
+    "name": "attention",
+    "minimal": false,
+    "params": 1088,
+    "state_bytes": 16384,
+    "step_time_ms": 0.013745445301083237,
+    "scaling": [
+     {
+      "seq_len": 16,
+      "time_ms": 0.2647080000315327,
+      "state_bytes": 2048
+     },
+     {
+      "seq_len": 32,
+      "time_ms": 0.4288339987397194,
+      "state_bytes": 4096
+     },
+     {
+      "seq_len": 64,
+      "time_ms": 0.8729159999347758,
+      "state_bytes": 8192
+     },
+     {
+      "seq_len": 128,
+      "time_ms": 1.7594169985386543,
+      "state_bytes": 16384
+     }
+    ],
+    "note": "單頭因果自注意力；串流狀態為 KV 快取，O(T) 狀態、每步 O(T) 計算。",
+    "negative_labels": [
+     "state_too_large",
+     "state_grows_with_length"
+    ],
+    "rule": {
+     "max_state_bytes": 4096,
+     "max_state_growth_exponent": 0.5,
+     "max_step_time_ms": null,
+     "max_time_growth_exponent": 1.5
+    }
+   },
+   {
+    "name": "ssm_minimal",
+    "minimal": true,
+    "params": 944,
+    "state_bytes": 512,
+    "step_time_ms": 0.015537109376850822,
+    "scaling": [
+     {
+      "seq_len": 16,
+      "time_ms": 0.2845409999281401,
+      "state_bytes": 512
+     },
+     {
+      "seq_len": 32,
+      "time_ms": 0.5029170006309869,
+      "state_bytes": 512
+     },
+     {
+      "seq_len": 64,
+      "time_ms": 1.0178749998885905,
+      "state_bytes": 512
+     },
+     {
+      "seq_len": 128,
+      "time_ms": 1.9887500002369052,
+      "state_bytes": 512
+     }
+    ],
+    "note": "類 Mamba 最小版：對角選擇式 SSM 的逐步遞迴，無平行掃描、無卷積前置、無門控分支；狀態固定 D×N。",
+    "negative_labels": [],
+    "rule": {
+     "max_state_bytes": 4096,
+     "max_state_growth_exponent": 0.5,
+     "max_step_time_ms": null,
+     "max_time_growth_exponent": 1.5
+    }
+   },
+   {
+    "name": "liquid_minimal",
+    "minimal": true,
+    "params": 832,
+    "state_bytes": 64,
+    "step_time_ms": 0.017273757819680213,
+    "scaling": [
+     {
+      "seq_len": 16,
+      "time_ms": 0.30158400113577954,
+      "state_bytes": 64
+     },
+     {
+      "seq_len": 32,
+      "time_ms": 0.5527499997697305,
+      "state_bytes": 64
+     },
+     {
+      "seq_len": 64,
+      "time_ms": 1.0964169996441342,
+      "state_bytes": 64
+     },
+     {
+      "seq_len": 128,
+      "time_ms": 2.2110410009190673,
+      "state_bytes": 64
+     }
+    ],
+    "note": "類 LTC 液態網路最小版：dh/dt = −h/τ + f(x,h)(A−h)，固定步長 Euler 展開 2 次；狀態固定 H。",
+    "negative_labels": [],
+    "rule": {
+     "max_state_bytes": 4096,
+     "max_state_growth_exponent": 0.5,
+     "max_step_time_ms": null,
+     "max_time_growth_exponent": 1.5
+    }
+   },
+   {
+    "name": "conv",
+    "minimal": false,
+    "params": 352,
+    "state_bytes": 192,
+    "step_time_ms": 0.007226242189517507,
+    "scaling": [
+     {
+      "seq_len": 16,
+      "time_ms": 0.13220800065028016,
+      "state_bytes": 192
+     },
+     {
+      "seq_len": 32,
+      "time_ms": 0.2314160010428168,
+      "state_bytes": 192
+     },
+     {
+      "seq_len": 64,
+      "time_ms": 0.4614160006894963,
+      "state_bytes": 192
+     },
+     {
+      "seq_len": 128,
+      "time_ms": 0.9249590002582408,
+      "state_bytes": 192
+     }
+    ],
+    "note": "深度可分離因果卷積 + 逐點線性；感受野固定 k，狀態固定 D×(k−1)。",
+    "negative_labels": [],
+    "rule": {
+     "max_state_bytes": 4096,
+     "max_state_growth_exponent": 0.5,
+     "max_step_time_ms": null,
+     "max_time_growth_exponent": 1.5
+    }
+   }
+  ],
+  "cnn_benchmark": {
+   "dataset": "synthetic_lines_12x12（程式產生：水平／垂直／主對角／反對角線 + 高斯雜訊 σ=0.35）",
+   "n_train": 256,
+   "n_heldout": 256,
+   "n_classes": 4,
+   "chance": 0.25,
+   "epochs": 15,
+   "shuffled_train_labels": false,
+   "candidates": [
+    {
+     "name": "small_cnn",
+     "params": 700,
+     "heldout_accuracy": 0.6953125,
+     "train_accuracy": 0.73828125
+    },
+    {
+     "name": "mlp_flatten",
+     "params": 2388,
+     "heldout_accuracy": 0.484375,
+     "train_accuracy": 0.98828125
+    },
+    {
+     "name": "row_seq_ssm_minimal",
+     "params": 1220,
+     "heldout_accuracy": 0.5078125,
+     "train_accuracy": 0.734375
+    },
+    {
+     "name": "row_seq_attention",
+     "params": 1364,
+     "heldout_accuracy": 0.5078125,
+     "train_accuracy": 0.6328125
+    }
+   ],
+   "control_shuffled_labels": [
+    {
+     "name": "small_cnn",
+     "params": 700,
+     "heldout_accuracy": 0.30078125,
+     "train_accuracy": 0.2890625
+    }
+   ]
+  },
+  "bridges": [
+   {
+    "request_term": "EfficientFFN",
+    "symbol": "research_rl.models.efficient_ffn.FusedSwiGLUMLP",
+    "available": true,
+    "note": "SwiGLU 三投影融合為一次 gate/up 線性運算；與未融合參考輸出比對。",
+    "detail": {
+     "output_shape": [
+      3,
+      5,
+      8
+     ],
+     "max_abs_diff_vs_unfused": 0.0,
+     "params": 384
+    }
+   },
+   {
+    "request_term": "CREST-Margin",
+    "symbol": "research_rl.models.efficient_ffn.CrestMarginExpertRouter",
+    "available": true,
+    "note": "多原型餘弦路由；差距不足 margin 時退回凍結 base（無 Oracle）。",
+    "detail": {
+     "output_shape": [
+      6,
+      8
+     ],
+     "slots": [
+      0,
+      1,
+      -1,
+      -1,
+      0,
+      -1
+     ],
+     "fallback_rows_match_base": true
+    }
+   },
+   {
+    "request_term": "SPARC 讀出頭",
+    "symbol": "research_rl.tlc_rote_sparc.sparc_partition.PartitionedReadout",
+    "available": true,
+    "note": "每個類別區塊獨立的線性頭與仿射校準（這裡的校準資料是隨機小張量，只驗證可執行）。",
+    "detail": {
+     "output_shape": [
+      16,
+      4
+     ],
+     "calibration_rows": 16,
+     "active_heads": 2
+    }
+   },
+   {
+    "request_term": "AutoClip（對照）",
+    "symbol": "research_rl.wild_path_lab.tri_hybrid_opt.make_optimizer('adafactor_autoclip')",
+    "available": true,
+    "note": "原版 Adafactor+AutoClip；保留更新範數歷史，作為 StatelessGuardNorm 的對照。",
+    "detail": {
+     "history_len": 5
+    }
+   }
+  ]
+ },
+ "caveats": [
+  "全部是單一種子、數百筆資料、數百到數萬參數的 CPU 機制示範，不是研究結論。",
+  "DynamicHNetChunker 是最小版本：沒有 H-Net 的壓縮比輔助損失與平滑去分塊，邊界門檻固定。",
+  "BPB 粗細切對照用的是同一個位元組模型的同一組 NLL，BPB 相同是連鎖律的必然結果；它示範的是『分母必須是原始位元組數』，不是兩種分詞器實際訓練後的比較。",
+  "狀態空間與液態候選都是最小版本（標記 minimal=true），不代表 Mamba／LNN 的完整實作或效能。",
+  "耗時是共用 CPU 上的單次牆鐘量測，小長度下以 Python 迴圈開銷為主，時間增長指數只供參考。",
+  "SPARC 讀出頭的橋接只用隨機小張量驗證可執行，沒有示範校準效果。",
+  "注意力候選在測到的長度（≤128）內沒有量到超線性時間增長；理論上每步 O(T)，但小長度下被固定開銷蓋過。"
+ ]
+}

@@ -1,0 +1,221 @@
+{
+ "meta": {
+  "package": "traditional",
+  "generated_at": "2026-12-04T08:11:50.503300+00:00",
+  "device": "cpu",
+  "torch": "2.13.0",
+  "python": "3.13.2",
+  "seed": 0,
+  "elapsed_sec": 0.295,
+  "scale_note": "合成資料 128～256 筆、參數 9～321 個、單一種子；CPU 機制示範。"
+ },
+ "results": {
+  "litmus": {
+   "budget_kind": "forward_passes",
+   "budget": 60,
+   "candidate": {
+    "name": "mlp_8-32-1_adam",
+    "score": 0.845434308052063,
+    "used": 60.0,
+    "within_budget": true,
+    "forwards": 60,
+    "peak_state_bytes": 3868
+   },
+   "baseline": {
+    "name": "ridge_closed_form",
+    "score": 1.071629524230957,
+    "used": 1.0,
+    "within_budget": true,
+    "forwards": 1,
+    "peak_state_bytes": 36
+   },
+   "within_budget": true,
+   "score_name": "heldout_mse",
+   "higher_is_better": false,
+   "winner": "mlp_8-32-1_adam",
+   "refusal_example": {
+    "requested": {
+     "candidate": {
+      "kind": "forward_passes",
+      "amount": 60
+     },
+     "baseline": {
+      "kind": "forward_passes",
+      "amount": 40
+     }
+    },
+    "message": "拒絕比較：forward_passes 預算不相等，候選 60、基線 40，候選多出 +20（1.5 倍）。請改成相同預算再比。"
+   },
+   "data": {
+    "n_train": 256,
+    "n_heldout": 256,
+    "target": "sin(2x0)+0.5x1^2+0.3x2+0.1·noise"
+   },
+   "note": "前向預算 60 次（小批次 64 筆）；嶺回歸只需 1 次前向就解完，未用完的預算不會轉給對方。分數是留出資料上的 MSE。評分在預算外執行、不計入預算；任一方超出預算時不判勝負（winner=None）。"
+  },
+  "ridge": {
+   "n_train": 200,
+   "n_heldout": 200,
+   "train_error": 0.03245452046394348,
+   "heldout_error": 0.04417133331298828,
+   "lambda": 0.01,
+   "error_name": "mse",
+   "noise_floor_mse": 0.04000000000000001,
+   "note": "線性真值 + 截距 + 高斯雜訊（σ=0.2，不可約誤差約 0.040）；閉式解 torch.linalg.solve，截距不受懲罰；留出資料只用來評分。"
+  },
+  "fallback": {
+   "cases": [
+    {
+     "name": "spike_after_weight_corruption",
+     "trigger": "spike",
+     "corrections": [
+      {
+       "i": 1,
+       "loss_before": 54.789161682128906,
+       "loss_after": 35.85218811035156
+      },
+      {
+       "i": 2,
+       "loss_before": 35.85218811035156,
+       "loss_after": 23.88906478881836
+      },
+      {
+       "i": 3,
+       "loss_before": 23.88906478881836,
+       "loss_after": 16.190502166748047
+      },
+      {
+       "i": 4,
+       "loss_before": 16.190502166748047,
+       "loss_after": 11.143983840942383
+      },
+      {
+       "i": 5,
+       "loss_before": 11.143983840942383,
+       "loss_after": 7.776393890380859
+      }
+     ],
+     "decision": "recovered",
+     "reference_loss": 54.789161682128906,
+     "reference_nonfinite": null,
+     "final_loss": 7.776393890380859,
+     "restored_last_good_state": false,
+     "rolled_back_after_early_stop": false,
+     "pre_anomaly_loss": 0.0027259918861091137,
+     "note": "128 筆線性資料、9 個參數；權重加上 σ=3 雜訊造成暴增，5 次 SGD(lr=0.1) 修正。"
+    },
+    {
+     "name": "plateau_on_pure_noise",
+     "trigger": "plateau",
+     "corrections": [
+      {
+       "i": 1,
+       "loss_before": 0.7797178626060486,
+       "loss_after": 0.7797178626060486
+      },
+      {
+       "i": 2,
+       "loss_before": 0.7797178626060486,
+       "loss_after": 0.7797178626060486
+      },
+      {
+       "i": 3,
+       "loss_before": 0.7797178626060486,
+       "loss_after": 0.7797178626060486
+      },
+      {
+       "i": 4,
+       "loss_before": 0.7797178626060486,
+       "loss_after": 0.7797178626060486
+      },
+      {
+       "i": 5,
+       "loss_before": 0.7797178626060486,
+       "loss_after": 0.7797178626060486
+      }
+     ],
+     "decision": "early_stop",
+     "reference_loss": 0.7797178626060486,
+     "reference_nonfinite": null,
+     "final_loss": 0.7797178626060486,
+     "restored_last_good_state": false,
+     "rolled_back_after_early_stop": true,
+     "note": "目標與輸入無關，模型已在最小平方最佳解；任何梯度修正都無法明顯改善，這是真的修不好。"
+    },
+    {
+     "name": "nan_weights_without_snapshot",
+     "trigger": "nonfinite",
+     "corrections": [
+      {
+       "i": 1,
+       "loss_before": null,
+       "loss_after": null,
+       "nonfinite": "nan",
+       "skipped": "loss 非有限，無法計算有意義的梯度"
+      }
+     ],
+     "decision": "early_stop",
+     "reference_loss": null,
+     "reference_nonfinite": "nan",
+     "final_loss": null,
+     "restored_last_good_state": false,
+     "rolled_back_after_early_stop": true,
+     "note": "NaN 權重的梯度也是 NaN，標準梯度修正無從下手，誠實早停。"
+    },
+    {
+     "name": "nan_weights_with_snapshot",
+     "trigger": "nonfinite",
+     "corrections": [
+      {
+       "i": 1,
+       "loss_before": 0.31452399492263794,
+       "loss_after": 0.23176142573356628
+      },
+      {
+       "i": 2,
+       "loss_before": 0.23176142573356628,
+       "loss_after": 0.17171910405158997
+      },
+      {
+       "i": 3,
+       "loss_before": 0.17171910405158997,
+       "loss_after": 0.12782615423202515
+      },
+      {
+       "i": 4,
+       "loss_before": 0.12782615423202515,
+       "loss_after": 0.095545694231987
+      },
+      {
+       "i": 5,
+       "loss_before": 0.095545694231987,
+       "loss_after": 0.07169359922409058
+      }
+     ],
+     "decision": "recovered",
+     "reference_loss": null,
+     "reference_nonfinite": "nan",
+     "final_loss": 0.07169359922409058,
+     "restored_last_good_state": true,
+     "rolled_back_after_early_stop": false,
+     "note": "先還原最後一份有限值快照再做 5 次 SGD；『恢復』是相對 NaN 的觸發點而言。"
+    }
+   ],
+   "rule": {
+    "check_nonfinite": true,
+    "spike_factor": 3.0,
+    "spike_window": 5,
+    "plateau_patience": 10,
+    "plateau_min_rel_improvement": 0.001
+   }
+  }
+ },
+ "caveats": [
+  "全部是合成小資料（128～256 筆）、單一種子的機制示範，不是研究結論。",
+  "照妖鏡只示範了前向次數預算；牆鐘與狀態位元組預算由單元測試覆蓋（假時鐘），示範沒有另外比。",
+  "前向次數把一次小批次前向與一次閉式解『看完全部資料』都算成 1 次，兩者的實際運算量並不相同。",
+  "前向次數只計入經過 BudgetMeter.forward 的呼叫；繞過 meter 的前向不會被計入（介面約定，不是沙箱）。",
+  "異常修正只用普通 SGD；『恢復』的判準是比觸發當下改善 5% 以上，不代表回到異常前的水準。",
+  "案例 spike_after_weight_corruption：5 次修正後 loss 為 7.78，仍遠高於異常前的 0.00273，只是比觸發點明顯下降。"
+ ]
+}
