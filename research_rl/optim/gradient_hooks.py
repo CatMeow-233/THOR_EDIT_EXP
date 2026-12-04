@@ -57,13 +57,16 @@ def register_gradient_transform(
 def register_gradient_masks(model: nn.Module, mask: ParameterMask) -> GradientHookHandle:
     """Zero gradient elements that ``mask`` marks as frozen, at backward time."""
     mask.validate(model)
-    device_masks: dict[str, torch.Tensor] = {}
-    params = dict(model.named_parameters())
-    for name, m in mask.items():
-        device_masks[name] = m.to(params[name].device)
+    masks = dict(mask.items())
+    device_masks: dict[tuple[str, torch.device], torch.Tensor] = {}
 
     def transform(name: str, grad: torch.Tensor) -> torch.Tensor:
-        return grad * device_masks[name].to(grad.dtype)
+        # 修正：遮罩跟著「梯度」所在裝置（依裝置快取），註冊後才把模型搬到 GPU/MPS 也不會裝置不一致。
+        key = (name, grad.device)
+        if key not in device_masks:
+            device_masks[key] = masks[name].to(grad.device)
+        # 修正：直接歸零而不是相乘（inf * 0 = NaN 會污染梯度裁剪）。
+        return torch.where(device_masks[key], grad, torch.zeros((), dtype=grad.dtype, device=grad.device))
 
     return register_gradient_transform(model, transform, names=mask.names())
 

@@ -28,6 +28,12 @@ from typing import Any
 
 import pytest
 import torch
+# ruff: noqa: E402, I001
+# 缺套件時整檔跳過，而不是收集失敗
+pytest.importorskip("trl")
+pytest.importorskip("datasets")
+pytest.importorskip("accelerate")
+
 import trl.trainer.grpo_trainer as grpo_trainer_module
 import trl.trainer.rloo_trainer as rloo_trainer_module
 from accelerate import Accelerator
@@ -437,6 +443,7 @@ def test_invalid_expert_setups_raise(tokenizer, tmp_path):
             processing_class=tokenizer,
             expert_manager=mgr,
         )
+    pytest.importorskip("peft")
     from peft import LoraConfig
 
     with pytest.raises(ExpertError, match="PEFT"):

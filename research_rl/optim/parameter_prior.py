@@ -637,6 +637,8 @@ class P2PriorRule(UpdateRule):
         self.last_lr: float | None = None
         self.nonfinite_skips = 0
         self._delta: torch.Tensor | None = None
+        # (nominal step, α, m, v, step count, trajectory length) before this step, for a vetoed step.
+        self._before: tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, int, int] | None = None
         self._tau_cache: dict[tuple[str, torch.device], torch.Tensor] = {}
         self._optimizer: HookedOptimizer | None = None
         self._prior_ids: set[int] = set()
@@ -794,8 +796,12 @@ class P2PriorRule(UpdateRule):
             )
         self._validate()
         self._delta = None
+        self._before = None
         if self.skip_nonfinite and not _finite_grad_norm(named_params):
             self._skip_step(named_params)
+            return
+        # 修正：前面的規則已否決這一步時，係數、動量、步數都不前進（否則 W != B + Σατ）。
+        if self._optimizer._skip_next:
             return
         if not any(n in self._index and p.grad is not None for n, p in named_params):
             return
@@ -813,6 +819,15 @@ class P2PriorRule(UpdateRule):
         self.last_clipped_grad = g.clone()
         lr = self.lr * self.lr_factor(ctx.nominal_step)
         self.last_lr = lr
+        # 修正：先存下更新前的狀態，後面的規則若否決這一步，on_skip 會還原。
+        self._before = (
+            ctx.nominal_step,
+            self.coefficients,
+            self.exp_avg.clone(),
+            self.exp_avg_sq.clone(),
+            self.step_count,
+            len(self.trajectory),
+        )
         # Adam (no decay), same arithmetic as torch.optim.Adam.
         b1, b2 = self.betas
         self.step_count += 1
@@ -858,6 +873,11 @@ class P2PriorRule(UpdateRule):
 
     def on_skip(self, ctx: StepContext) -> None:
         self._delta = None
+        # 修正：只還原「同一步」的暫存（事先 request_skip 的步沒有跑過 post_grad）。
+        if self._before is not None and self._before[0] == ctx.nominal_step:
+            _, self.coefficients, self.exp_avg, self.exp_avg_sq, self.step_count, n = self._before
+            del self.trajectory[n:]
+        self._before = None
 
     # ------------------------------------------------------------------ persistence
     def state_dict(self) -> dict[str, Any]:
@@ -890,6 +910,7 @@ class P2PriorRule(UpdateRule):
         )
         self.nonfinite_skips = int(state.get("nonfinite_skips", 0))
         self._delta = None
+        self._before = None
 
 
 class P2PriorAttachCallback(TrainerCallback):

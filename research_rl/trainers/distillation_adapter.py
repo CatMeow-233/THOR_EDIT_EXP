@@ -38,6 +38,7 @@ from research_rl.core.config import ExperimentConfig
 from research_rl.core.experiment import model_identity
 from research_rl.core.registry import TRAINERS
 from research_rl.trainers.base import ResearchRun, TrainerAdapter
+from research_rl.trainers.multi_teacher import TeacherEnsemble
 
 
 @TRAINERS.register("distillation")
@@ -48,7 +49,8 @@ class DistillationAdapter(TrainerAdapter):
     which TRL loads with ``trainer.args.teacher_model_init_kwargs``; their ``dtype`` defaults to
     float32 in TRL 1.18, independent of ``exp.model.dtype`` and of ``bf16``). If it is omitted, the
     config's ``trainer.args.teacher_model_name_or_path`` is used. Teacher and student must share
-    the vocabulary. The teacher's identity is written to the experiment record as ``teacher_model``.
+    the vocabulary. A :class:`~research_rl.trainers.multi_teacher.TeacherEnsemble` is accepted too
+    (one global mixture / product teacher; every member is recorded). The teacher's identity is written to the experiment record as ``teacher_model``.
 
     ``bf16`` defaults to ``False`` (see :class:`~research_rl.trainers.sft_adapter.SFTAdapter`).
     """
@@ -69,8 +71,13 @@ class DistillationAdapter(TrainerAdapter):
                 "distillation needs a teacher: pass teacher_model=<model or path> to build_run, or set "
                 "trainer.args.teacher_model_name_or_path"
             )
-        if not isinstance(teacher, (str, PreTrainedModel)):
-            raise TypeError(f"teacher_model must be a path/hub id or a PreTrainedModel, got {type(teacher)}")
+        # 修正：接受 TeacherEnsemble（它提供 TRL 需要的 config / base_model / get_output_embeddings）。
+        if not isinstance(teacher, (str, PreTrainedModel, TeacherEnsemble)):
+            raise TypeError(
+                "teacher_model must be a path/hub id, a PreTrainedModel or a TeacherEnsemble, got "
+                f"{type(teacher)}; combine several teachers with "
+                "research_rl.trainers.multi_teacher.TeacherEnsemble([...])"
+            )
         kwargs["teacher_model"] = teacher
         return kwargs
 
@@ -78,7 +85,16 @@ class DistillationAdapter(TrainerAdapter):
         run = super().build(exp, **kwargs)
         teacher = getattr(run.trainer, "teacher_model", None)
         if run.recorder is not None and teacher is not None:
-            run.recorder.set_extra(
-                "teacher_model", model_identity(run.trainer.accelerator.unwrap_model(teacher))
-            )
+            teacher = run.trainer.accelerator.unwrap_model(teacher)
+            if isinstance(teacher, TeacherEnsemble):
+                identity = {
+                    "class": "TeacherEnsemble",
+                    "mode": teacher.mode,
+                    "names": teacher.names,
+                    "weights": teacher.weights,
+                    "teachers": [model_identity(t) for t in teacher.teachers],
+                }
+            else:
+                identity = model_identity(teacher)
+            run.recorder.set_extra("teacher_model", identity)
         return run

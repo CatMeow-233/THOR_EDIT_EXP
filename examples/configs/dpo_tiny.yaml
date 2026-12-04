@@ -15,7 +15,7 @@ data:
   split: train
 trainer:
   algorithm: dpo
-  args:  # passed verbatim to trl.DPOConfig
+  args:  # passed to trl.DPOConfig (seed and output_dir are set by the framework; values given here are overridden)
     max_steps: 10
     per_device_train_batch_size: 8
     learning_rate: 0.0005

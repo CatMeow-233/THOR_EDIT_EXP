@@ -36,12 +36,15 @@ from __future__ import annotations
 
 import math
 import operator
+import warnings
+import weakref
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 import torch
 from torch import nn
+from torch.optim.optimizer import register_optimizer_step_pre_hook
 
 from research_rl.models.model_interface import SwiGLURef, find_swiglu_ffns, snapshot
 from research_rl.models.parameter_mask import ParameterMask
@@ -311,6 +314,63 @@ def freeze_mask(model: nn.Module, selection: ChannelSelection, *, expert: str | 
 
 
 # ============================================================================== training setup
+# 修正：通道凍結只有在 MaskRule 接進 HookedOptimizer 時才成立；用 torch 的全域 step 前鉤子核對每一步。
+class _EnforcementGuard:
+    """Checks that no optimizer moves partly/fully frozen parameters without the handle's MaskRule.
+
+    Holds only weak references, so a dropped model or handle is not kept alive.
+    """
+
+    def __init__(self, params: Mapping[str, nn.Parameter], rule: MaskRule, mode: str) -> None:
+        self.params = [weakref.ref(params[n]) for n, m in rule.mask.items() if not bool(m.all())]
+        self.rule = weakref.ref(rule)
+        self.mask = weakref.ref(rule.mask)
+        self.mode = mode
+
+    def check(self, optimizer: torch.optim.Optimizer) -> None:
+        from research_rl.optim.optimizer_wrapper import rules_enforced_now
+
+        rule, mask = self.rule(), self.mask()
+        for r in rules_enforced_now():
+            if r is rule or (mask is not None and getattr(r, "mask", None) is mask):
+                return
+        live = {id(p) for p in (ref() for ref in self.params) if p is not None}
+        hit = any(id(p) in live and p.grad is not None for g in optimizer.param_groups for p in g["params"])
+        if not hit:
+            return
+        msg = (
+            f"setup_channel_training: {type(optimizer).__name__}.step() is about to update channel-masked "
+            "parameters without the handle's MaskRule, so momentum / weight decay will move frozen elements. "
+            "Pass handle.rules as update_rules= or to HookedOptimizer(rules=...) / add_rule()."
+        )
+        if self.mode == "error":
+            raise RuntimeError(msg)
+        _GUARDS.remove(self)  # warn once
+        warnings.warn(msg, UserWarning, stacklevel=4)
+
+
+_GUARDS: list[_EnforcementGuard] = []
+_guard_hook_installed = False
+
+
+def _check_guards(optimizer: torch.optim.Optimizer, args: object, kwargs: object) -> None:
+    for guard in list(_GUARDS):
+        if all(ref() is None for ref in guard.params):
+            _GUARDS.remove(guard)  # the model is gone
+        else:
+            guard.check(optimizer)
+
+
+def _install_guard(guard: _EnforcementGuard) -> None:
+    global _guard_hook_installed
+    if not guard.params:
+        return
+    if not _guard_hook_installed:
+        register_optimizer_step_pre_hook(_check_guards)
+        _guard_hook_installed = True
+    _GUARDS.append(guard)
+
+
 @dataclass
 class ChannelTrainingHandle:
     """Result of :func:`setup_channel_training`.
@@ -326,8 +386,13 @@ class ChannelTrainingHandle:
     gradient_hooks: GradientHookHandle | None
     disabled_grad: list[str] = field(default_factory=list)
     _params: dict[str, nn.Parameter] = field(default_factory=dict, repr=False)
+    _guard: _EnforcementGuard | None = field(default=None, repr=False)
 
     def remove(self) -> None:
+        if self._guard is not None:
+            if self._guard in _GUARDS:
+                _GUARDS.remove(self._guard)
+            self._guard = None
         if self.gradient_hooks is not None:
             self.gradient_hooks.remove()
             self.gradient_hooks = None
@@ -344,6 +409,7 @@ def setup_channel_training(
     disable_grad_outside: bool = False,
     gradient_masks: bool = True,
     expert: str | None = None,
+    enforcement: Literal["warn", "error", "off"] = "warn",
 ) -> ChannelTrainingHandle:
     """Prepare ``model`` so that only the selected channel slices (of ``expert``) can change.
 
@@ -368,7 +434,13 @@ def setup_channel_training(
       called before the trainer builds its optimizer to also keep them out of its param groups.
       If gradient checkpointing is used with frozen embeddings, call
       ``model.enable_input_require_grads()`` yourself.
+    * ``enforcement``: what happens when a torch optimizer steps masked parameters (with a gradient)
+      and the returned rule is not attached to the stepping :class:`HookedOptimizer`: ``"warn"`` once
+      per handle (default), ``"error"`` raises before anything moves, ``"off"`` disables the check.
+      Engines that update weights without ``torch.optim.Optimizer.step`` cannot be detected.
     """
+    if enforcement not in ("warn", "error", "off"):
+        raise ValueError(f"enforcement must be 'warn', 'error' or 'off', got {enforcement!r}")
     from research_rl.optim.gradient_hooks import register_gradient_masks
     from research_rl.optim.update_interface import MaskRule
 
@@ -386,13 +458,18 @@ def setup_channel_training(
         elif freeze_rest:
             rule_mask.set(name, torch.zeros(p.shape, dtype=torch.bool))
     hooks = register_gradient_masks(model, rule_mask) if gradient_masks else None
+    rule = MaskRule(rule_mask)
+    guard = None if enforcement == "off" else _EnforcementGuard(params, rule, enforcement)
+    if guard is not None:
+        _install_guard(guard)
     return ChannelTrainingHandle(
         selection=selection,
         mask=rule_mask,
-        rules=[MaskRule(rule_mask)],
+        rules=[rule],
         gradient_hooks=hooks,
         disabled_grad=disabled,
         _params=params,
+        _guard=guard,
     )
 
 

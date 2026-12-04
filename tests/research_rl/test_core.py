@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 import torch
-from datasets import Dataset
 from torch import nn
 
 from research_rl.core import checkpoint as ckpt
@@ -181,6 +180,7 @@ def test_dataset_identity_hash_is_stable_and_content_sensitive():
     reordered_keys = [{"answer": r["answer"], "prompt": r["prompt"]} for r in ROWS]
     assert dataset_identity(reordered_keys)["content_sha256"] == ident["content_sha256"]
 
+    Dataset = pytest.importorskip("datasets").Dataset
     hf = Dataset.from_list(ROWS)
     hf_ident = dataset_identity(hf)
     assert hf_ident["content_sha256"] == ident["content_sha256"]  # same rows -> same hash

@@ -39,6 +39,7 @@ previous behaviour bit-for-bit. Details in :class:`HookedOptimizer`.
 from __future__ import annotations
 
 import math
+import threading
 import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
@@ -58,6 +59,15 @@ from research_rl.optim.update_interface import StepContext, UpdateRule
 
 _STATE_KEY = "research_rl"
 _PRECISION_CHECKS = ("warn", "error", "off")
+
+
+# 修正：記錄目前正在執行 inner.step() 的 HookedOptimizer，讓通道凍結能核對「這一步真的有規則把關」。
+_STEPPING = threading.local()
+
+
+def rules_enforced_now() -> list[UpdateRule]:
+    """Rules of every HookedOptimizer whose inner ``step()`` is running in this thread."""
+    return [r for opt in getattr(_STEPPING, "stack", ()) for r in opt.rules]
 
 
 def _overrides(rule: UpdateRule, method: str) -> bool:
@@ -136,6 +146,9 @@ class HookedOptimizer(Optimizer):
         At construction, if an optimised parameter with ``requires_grad=True`` is bf16/fp16 and
         ``master_weights`` is ``False``, emit one ``UserWarning`` (``"warn"``) or raise
         ``ValueError`` (``"error"``).
+    ``strict_rule_state`` (default ``False``)
+        On ``load_state_dict``, rule states of the checkpoint that no rule takes and stateful rules
+        without a saved state give a ``UserWarning``, or a ``ValueError`` before anything is loaded.
 
     Persistence: ``state_dict()`` stores the options and the masters (plain fp32 tensors keyed by
     the flat parameter index, the same numbering torch uses for optimizer state) under the
@@ -153,6 +166,9 @@ class HookedOptimizer(Optimizer):
     resume exactly). Load the optimizer state *after* the model weights (as HF does).
     """
 
+    # 修正：不可經 __getattr__ 轉送 fused inner 的 True；設為 False 後 GradScaler 會自己還原縮放並跳過 inf 步。
+    _step_supports_amp_scaling = False
+
     def __init__(
         self,
         inner: Optimizer,
@@ -164,6 +180,7 @@ class HookedOptimizer(Optimizer):
         write_rounding: str = "nearest",
         rounding_seed: int = 0,
         precision_check: str = "warn",
+        strict_rule_state: bool = False,
     ) -> None:
         # Deliberately *not* calling Optimizer.__init__: param_groups/state are delegated to
         # ``inner`` (see properties below) so LR schedulers and load_state_dict stay consistent.
@@ -180,8 +197,10 @@ class HookedOptimizer(Optimizer):
         self._zero_grad_profile_name = "Optimizer.zero_grad#HookedOptimizer.zero_grad"
 
         optimised = {id(p) for g in inner.param_groups for p in g["params"]}
+        # 修正：保留呼叫者給的全部名稱（含未最佳化的凍結參數），MaskRule 才能分辨「凍結」與「名稱寫錯」。
+        self._known: list[tuple[str, torch.nn.Parameter]] = list(named_parameters)
         self._named: list[tuple[str, torch.nn.Parameter]] = [
-            (n, p) for n, p in named_parameters if id(p) in optimised
+            (n, p) for n, p in self._known if id(p) in optimised
         ]
         known = {id(p) for _, p in self._named}
         for g in inner.param_groups:
@@ -207,6 +226,8 @@ class HookedOptimizer(Optimizer):
         self.write_rounding = write_rounding
         self.rounding_seed = int(rounding_seed)
         self.precision_check = precision_check
+        self.strict_rule_state = bool(strict_rule_state)
+        self._warned_rule_order = False
         self.master_resyncs = 0  # elements re-derived from externally written parameters
         self._masters: dict[int, torch.Tensor] = {}  # id(param) -> fp32 master
         self._fingerprints: dict[int, tuple[int, int, torch.dtype, torch.device]] = {}
@@ -219,6 +240,7 @@ class HookedOptimizer(Optimizer):
             self._sync_masters(warn=False)
         for rule in self.rules:
             rule.on_attach(self)
+        self._rule_keys()  # refuses duplicate state keys
 
     # ------------------------------------------------------------------ delegation
     @property  # type: ignore[override]
@@ -266,12 +288,21 @@ class HookedOptimizer(Optimizer):
             params = param_group["params"]
             for p in [params] if isinstance(params, torch.Tensor) else params:
                 if id(p) not in known:
-                    self._named.append((f"<unnamed:{id(p)}>", cast(torch.nn.Parameter, p)))
+                    # 修正：後加入的參數沿用建構時給的名稱，否則遮罩會因為名稱變成 <unnamed> 而不作用。
+                    names = [n for n, q in self._known if q is p] or [f"<unnamed:{id(p)}>"]
+                    self._named.extend((n, cast(torch.nn.Parameter, p)) for n in names)
+                    known.add(id(p))
 
     # ------------------------------------------------------------------ rule management
     def add_rule(self, rule: UpdateRule) -> None:
         self.rules.append(rule)
-        rule.on_attach(self)
+        try:
+            self._rule_keys()
+            rule.on_attach(self)
+        except Exception:
+            # 修正：核對失敗的規則不留在清單裡（否則捕捉錯誤後會以為它有作用）。
+            self.rules.pop()
+            raise
 
     def request_skip(self) -> None:
         """Make a ``step()`` a no-op (counted in ``skipped_steps``, not in ``applied_updates``).
@@ -288,6 +319,11 @@ class HookedOptimizer(Optimizer):
 
     def named_parameters(self) -> list[tuple[str, torch.nn.Parameter]]:
         return list(self._named)
+
+    def known_parameters(self) -> list[tuple[str, torch.nn.Parameter]]:
+        """Every named parameter the optimizer was given, including those it does not optimise."""
+        optimised = {n for n, _ in self._named}
+        return self._named + [(n, p) for n, p in self._known if n not in optimised]
 
     # ------------------------------------------------------------------ precision
     def _flat_params(self) -> list[torch.nn.Parameter]:
@@ -482,6 +518,21 @@ class HookedOptimizer(Optimizer):
 
     # ------------------------------------------------------------------ the step
     def step(self, closure: Callable[[], float] | None = None) -> Any:  # type: ignore[override]
+        # 修正：註冊在包裝器上的 torch step 前/後鉤子真的觸發（全域鉤子已由 inner.step 觸發，不重複）。
+        args: tuple[Any, ...] = (self,) if closure is None else (self, closure)
+        kwargs: dict[str, Any] = {}
+        for pre in list(self._optimizer_step_pre_hooks.values()):
+            result = pre(self, args, kwargs)
+            if result is not None:
+                if not (isinstance(result, tuple) and len(result) == 2):
+                    raise RuntimeError(f"step pre hook must return None or (args, kwargs), got {result!r}")
+                args, kwargs = result
+        out = self._step(*args[1:], **kwargs)
+        for post in list(self._optimizer_step_post_hooks.values()):
+            post(self, args, kwargs)
+        return out
+
+    def _step(self, closure: Callable[[], float] | None = None) -> Any:
         if self.master_weights and closure is not None:
             raise ValueError("HookedOptimizer(master_weights=True) does not support step(closure)")
         self.nominal_steps += 1
@@ -539,7 +590,12 @@ class HookedOptimizer(Optimizer):
                     index_cache.update({id(q): i for i, q in enumerate(self._flat_params())})
                 return index_cache.get(id(param), -1)
 
-            loss = self.inner.step(closure) if closure is not None else self.inner.step()
+            stack = _STEPPING.__dict__.setdefault("stack", [])
+            stack.append(self)
+            try:
+                loss = self.inner.step(closure) if closure is not None else self.inner.step()
+            finally:
+                stack.pop()
 
             displacements: dict[str, torch.Tensor] = {}
             want_disp = any(_overrides(r, "post_step") for r in self.rules)
@@ -617,10 +673,77 @@ class HookedOptimizer(Optimizer):
         return None
 
     # ------------------------------------------------------------------ persistence
-    def _rule_key(self, i: int, rule: UpdateRule) -> str:
-        return f"{i}:{rule.name}"
+    def _rule_keys(self) -> list[str]:
+        """Checkpoint key per rule: ``@<state_key>:<name>`` or ``<occurrence among same name>:<name>``."""
+        # 修正：鍵不再用清單位置；加入或調換別種規則不會讓原規則的狀態安靜歸零。
+        seen: dict[str, int] = {}
+        keys: list[str] = []
+        for rule in self.rules:
+            if rule.state_key is not None:
+                key = f"@{rule.state_key}:{rule.name}"
+                if key in keys:
+                    raise ValueError(f"two rules share the checkpoint key {key!r}; state_key must be unique")
+            else:
+                key = f"{seen.get(rule.name, 0)}:{rule.name}"
+                seen[rule.name] = seen.get(rule.name, 0) + 1
+            keys.append(key)
+        return keys
+
+    def _match_rule_states(self, extra: Any) -> list[tuple[UpdateRule, Any]]:
+        """Pair rules with saved states; unmatched ones warn (or raise with ``strict_rule_state``)."""
+        info = extra if isinstance(extra, dict) else {}
+        saved: dict[str, Any] = dict(info.get("rules", {}))
+        keys = self._rule_keys()
+        if info.get("rules_format", 1) < 2:
+            # 舊格式的鍵是 "<清單位置>:<名稱>"：依位置排序後，換算成同名規則中的第幾個。
+            legacy: dict[str, Any] = {}
+            count: dict[str, int] = {}
+            for key in sorted(saved, key=lambda k: int(k.split(":", 1)[0])):
+                name = key.split(":", 1)[1]
+                legacy[f"{count.get(name, 0)}:{name}"] = saved[key]
+                count[name] = count.get(name, 0) + 1
+            saved, keys, count = legacy, [], {}
+            for rule in self.rules:  # state_key did not exist then: match by occurrence
+                keys.append(f"{count.get(rule.name, 0)}:{rule.name}")
+                count[rule.name] = count.get(rule.name, 0) + 1
+        pairs = [(rule, saved[key]) for rule, key in zip(self.rules, keys) if key in saved]
+        unused = [k for k, v in saved.items() if k not in keys and v]
+        fresh = [
+            k
+            for k, r in zip(keys, self.rules)
+            if k not in saved and (_overrides(r, "state_dict") or _overrides(r, "load_state_dict"))
+        ]
+        if unused or fresh:
+            msg = (
+                "HookedOptimizer: rule states do not match the checkpoint: "
+                f"saved but unused {unused}; rules without saved state (they start fresh) {fresh}."
+            )
+            if self.strict_rule_state:
+                raise ValueError(msg)
+            warnings.warn(msg, UserWarning, stacklevel=3)
+        ambiguous = sorted({k.split(":", 1)[1] for k in keys if k.startswith("1:")})
+        if pairs and ambiguous and not self._warned_rule_order:
+            self._warned_rule_order = True
+            warnings.warn(
+                f"HookedOptimizer: several rules are named {ambiguous}; their states were matched in relative "
+                "order. Set a unique `state_key` on each to make this independent of the order.",
+                UserWarning,
+                stacklevel=3,
+            )
+        return pairs
 
     def state_dict(self) -> dict[str, Any]:
+        # 修正：state_dict 的前/後鉤子真的觸發。
+        for pre in list(self._optimizer_state_dict_pre_hooks.values()):
+            pre(self)
+        sd = self._state_dict()
+        for post in list(self._optimizer_state_dict_post_hooks.values()):
+            result = post(self, sd)
+            if result is not None:
+                sd = result
+        return sd
+
+    def _state_dict(self) -> dict[str, Any]:
         if self.master_weights:
             self._sync_masters()
         sd = self.inner.state_dict()
@@ -630,7 +753,8 @@ class HookedOptimizer(Optimizer):
             "nominal_steps": self.nominal_steps,
             "applied_updates": self.applied_updates,
             "skipped_steps": self.skipped_steps,
-            "rules": {self._rule_key(i, r): r.state_dict() for i, r in enumerate(self.rules)},
+            "rules_format": 2,
+            "rules": {k: r.state_dict() for k, r in zip(self._rule_keys(), self.rules)},
             "precision": {
                 "master_weights": self.master_weights,
                 "write_rounding": self.write_rounding,
@@ -642,7 +766,18 @@ class HookedOptimizer(Optimizer):
 
     def load_state_dict(self, state_dict: dict[str, Any]) -> None:
         state_dict = dict(state_dict)
+        # 修正：load_state_dict 的前/後鉤子真的觸發。
+        for pre in list(self._optimizer_load_state_dict_pre_hooks.values()):
+            result = pre(self, state_dict)
+            if result is not None:
+                state_dict = result
+        self._load_state_dict(dict(state_dict))
+        for post in list(self._optimizer_load_state_dict_post_hooks.values()):
+            post(self)
+
+    def _load_state_dict(self, state_dict: dict[str, Any]) -> None:
         extra = state_dict.pop(_STATE_KEY, None)
+        rule_states = self._match_rule_states(extra)  # strict mode fails before anything is loaded
         precision = extra.get("precision") if isinstance(extra, dict) else None
         self._warn_unused_masters(precision)
         if self.master_weights:
@@ -655,11 +790,8 @@ class HookedOptimizer(Optimizer):
         self.nominal_steps = int(extra.get("nominal_steps", 0))
         self.applied_updates = int(extra.get("applied_updates", 0))
         self.skipped_steps = int(extra.get("skipped_steps", 0))
-        saved = extra.get("rules", {})
-        for i, rule in enumerate(self.rules):
-            key = self._rule_key(i, rule)
-            if key in saved:
-                rule.load_state_dict(saved[key])
+        for rule, saved in rule_states:
+            rule.load_state_dict(saved)
 
     @torch.no_grad()
     def _warn_unused_masters(self, precision: Any) -> None:

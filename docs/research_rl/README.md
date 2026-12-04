@@ -29,6 +29,11 @@ pip install "torch==2.15.0"
 pip install -e ".[dev]"
 ```
 
+> **Do not mix environments.** The repository-root `requirements.txt` belongs to the upstream THOR / verl
+> code (torch 2.6, transformers 4.52, verl, vLLM; no TRL). It conflicts with ResearchRL's pins on torch,
+> transformers, accelerate, peft and datasets. Use a separate virtual environment for each stack and
+> install ResearchRL only through `pyproject.toml` as above.
+
 Pinned versions (the ones the test-suite ran against): torch 2.15.0, transformers 5.23.0,
 trl 1.18.0, accelerate 1.15.0, peft 0.21.3, datasets 5.2.0, safetensors 0.8.0.
 
@@ -39,7 +44,7 @@ trl 1.18.0, accelerate 1.15.0, peft 0.21.3, datasets 5.2.0, safetensors 0.8.0.
 | `core/` | `ExperimentConfig` (versioned, JSON/YAML), plugin `Registry`s, `ExperimentRecorder`, research checkpoint state | implemented |
 | `trainers/` | `TrainerAdapter` + `build_run`; adapters `sft`, `dpo`, `grpo`, `rloo`, `distillation`; `ResearchTrainerMixin` (installs `HookedOptimizer` into any TRL trainer); `multi_teacher` utilities | implemented |
 | `optim/` | `HookedOptimizer`, `UpdateRule` contract, `MaskRule`, backward-time gradient masks, task-vector priors, `P2PriorRule` | implemented |
-| `models/` | SwiGLU introspection, `ParameterMask`, FFN channel operations, `ExpertManager`, tiny offline models | implemented |
+| `models/` | SwiGLU introspection, `ParameterMask`, FFN channel operations, `ExpertManager`, fused SwiGLU / cosine-margin token routing (`efficient_ffn`), tiny offline models | implemented |
 | `rollout/` | trajectories, policy versions, agent-environment contract (TRL `environment_factory`) | implemented / contract |
 | `rewards/` | deterministic `MathVerifier`, TRL reward adapter, **disabled-by-default** code sandbox interface | implemented / interface |
 | `state/` | recurrent-state contract (`FastSlowMemory`, `StateStore`), compute controllers and ledger | contract + reference impls |
@@ -48,19 +53,88 @@ trl 1.18.0, accelerate 1.15.0, peft 0.21.3, datasets 5.2.0, safetensors 0.8.0.
 
 ## Quick start
 
+A minimal supervised run that really updates the weights (offline, CPU, a few seconds):
+
 ```python
 from datasets import Dataset
 from research_rl.core.config import ExperimentConfig
+from research_rl.models.tiny import save_tiny_model
 from research_rl.trainers import build_run
-from research_rl.rewards import MathVerifier, as_trl_reward_func
+
+exp = ExperimentConfig.load("examples/configs/sft_tiny.yaml")
+exp.run_name = "quickstart-sft"
+# Offline random tiny model; for real training use e.g. "Qwen/Qwen2.5-0.5B-Instruct".
+exp.model.name_or_path = str(save_tiny_model("runs/quickstart_model"))
+data = Dataset.from_list(
+    [{"prompt": f"{a}+{b}=", "completion": str(a + b)} for a in range(10) for b in range(10)])
+record = build_run(exp, train_dataset=data).train()   # -> runs/<study_id>/<run_name>/record.json
+print(record["status"], record["steps"])              # applied_updates > 0
+```
+
+GRPO with a verifiable reward (RLVR):
+
+```python
+from datasets import Dataset
+from transformers import GenerationConfig
+from research_rl.core.config import ExperimentConfig
+from research_rl.models.tiny import save_tiny_model
+from research_rl.rewards import MathVerifier, as_trl_reward_func, collect_eos_token_ids
+from research_rl.trainers import build_run
+from research_rl.trainers.base import load_tokenizer
 
 exp = ExperimentConfig.load("examples/configs/grpo_math_tiny.yaml")
-exp.model.name_or_path = "Qwen/Qwen2.5-0.5B-Instruct"        # any HF causal LM
-data = Dataset.from_list([{"prompt": "1+1=?", "answer": "2"}])  # your RLVR data
-run = build_run(exp, train_dataset=data,
-                reward_funcs=[as_trl_reward_func(MathVerifier(), answer_key="answer")])
+exp.run_name = "quickstart-grpo"
+# Offline random tiny model; for real training use e.g. "Qwen/Qwen2.5-0.5B-Instruct".
+exp.model.name_or_path = str(save_tiny_model("runs/quickstart_model"))
+tokenizer = load_tokenizer(exp.model)
+try:
+    generation_config = GenerationConfig.from_pretrained(exp.model.name_or_path)
+except OSError:                # no generation_config.json
+    generation_config = None
+# Your RLVR data. At least per_device_train_batch_size / num_generations (here 8 / 4 = 2) prompts are
+# needed per batch; with fewer rows than that the dataloader is empty and nothing is trained.
+data = Dataset.from_list([{"prompt": f"{a}+{b}=?", "answer": str(a + b)} for a in range(4) for b in range(4)])
+reward = as_trl_reward_func(MathVerifier(), answer_key="answer",
+                            eos_token_ids=collect_eos_token_ids(tokenizer, generation_config))
+run = build_run(exp, train_dataset=data, processing_class=tokenizer, reward_funcs=[reward])
 record = run.train()          # -> runs/<study_id>/<run_name>/record.json
+print(record["status"], record["steps"])
 ```
+
+This runs all 4 steps of the config, but the tiny random model earns no reward, so
+`skip_zero_advantage_steps` skips the parameter updates (`applied_updates` is usually 0). With a real
+model that solves some prompts, updates are applied; `record["steps"]` shows nominal, applied and skipped
+steps separately.
+
+`MathVerifier` limits: whitespace between digits is merged (`1 000` equals `1000`, `4 2` equals `42`; but
+`1, 234` is a list and `1 1/2` is not `11/2`), and the answer must be on the same line as the answer phrase
+(`Answer:` followed by a newline is a `format_error`).
+
+Always pass `eos_token_ids` (or `truncated_key`): TRL decodes without special tokens, so without them a
+completion cut off by `max_completion_length` is graded as if it were finished (`as_trl_reward_func` warns
+once; `require_truncation_signal=True` makes it an error). A batch in which more than half of the
+completions cannot be graded (sandbox unreachable, verifier crash) raises `VerifierOutageError`
+(`max_outage_frac=None` turns this off).
+
+Nothing is saved by default (`save_strategy: "no"`). The examples take `--save-steps N` (resumable
+checkpoints) and `--save-model` (final model and tokenizer in `<run_dir>/final_model`); in code, set
+`exp.trainer.args["save_strategy"]` / `["save_steps"]` or call `run.trainer.save_model(path)`.
+
+Once a directory holds another run's checkpoints, a new run there raises `CheckpointError` (a `ValueError`
+in `research_rl.core.checkpoint`; also raised for incomplete, changed-config, old-format or damaged
+checkpoints). Use another `run_name` / `--output-dir`, or in the examples `--resume`
+(`run.train(resume_from_checkpoint=True)`) or `--overwrite` (`run.train(overwrite=True)`).
+`run.train(...)` options, all `False` by default:
+
+| Option | Effect |
+|---|---|
+| `overwrite` | start a new run; the other run's checkpoints move to `trainer/superseded-<n>/` (nothing is deleted); not combinable with resume |
+| `allow_incomplete_checkpoint` | resume without optimizer, scheduler, RNG, framework state or components; weights and `trainer_state.json` stay required |
+| `allow_config_change` | resume although the config differs (`max_steps` and `save_steps` count; `output_dir`, `tags`, `data.notes` do not); optimizer and scheduler state, including the learning rate, still come from the checkpoint |
+| `allow_legacy_checkpoint` | resume old checkpoints without run id / config hash |
+
+`resume_from_checkpoint=True` continues only the run that owns the directory; a path resumes exactly that
+checkpoint. The dataset and Python objects such as `update_rules` are not part of the compared config.
 
 Every example in `examples/` runs offline on CPU by default (tiny model) and on a real model with
 `--model <hf id or path> --bf16`:
@@ -138,6 +212,11 @@ decay, also in BF16, also for `requires_grad=False` params with stale grads); ho
 optimizer step under gradient accumulation; rule state and step counters live in the optimizer
 state file (weights-only loadable) so HF checkpoint resume restores them bit-exactly.
 
+Rule state is stored per rule name, independent of the order of differently named rules. Give several rules
+with the same name a unique `UpdateRule.state_key`; otherwise they are matched by relative order (one
+warning). Stored rule state that matches no attached rule gives a warning; with
+`optim.strict_rule_state: true` (default `false`; `HookedOptimizer(strict_rule_state=True)`) it is an error.
+
 ```python
 from research_rl.optim import UpdateRule
 
@@ -181,7 +260,9 @@ See `research_rl/optim/precision.py` and the `HookedOptimizer` docstring.
 
 * **FFN channels** (`models/ffn_channels.py`): a SwiGLU channel *c* = row *c* of `gate_proj`, row *c*
   of `up_proj`, column *c* of `down_proj`. `ChannelSelection`, `channel_mask` / `freeze_mask`,
-  `setup_channel_training` (MaskRule + backward-time masks), `channel_diff` / `top_changed_channels`,
+  `setup_channel_training` (MaskRule + backward-time masks; `enforcement="warn"` (default), `"error"` or
+  `"off"` checks at each optimizer step that the freeze is actually enforced; engines that bypass
+  `torch.optim.Optimizer.step`, e.g. DeepSpeed, are not detected), `channel_diff` / `top_changed_channels`,
   `rollback_channels`, `ablate_channels`, `verify_modification_scope`.
 * **Experts** (`models/expert_manager.py`, TLC): `ExpertManager.attach(layers)`, `create_expert`,
   `set_trainable`, `freeze_backbone` / `assert_backbone_unchanged` (bit-exact fingerprint),
@@ -197,6 +278,22 @@ See `research_rl/optim/precision.py` and the `HookedOptimizer` docstring.
   The KL reference (`beta > 0`) is the vanilla base FFN for every row; vLLM, PEFT, multi-process runs
   (DDP would deadlock on ranks without rows of the trainable expert) and, for mixed-expert batches,
   continuous batching / `rollout_func` / multimodal inputs are rejected with an error.
+* **Efficient FFN** (`models/efficient_ffn.py`): `FusedSwiGLUMLP` runs gate and up as one linear operation
+  (`from_mlp` / `from_projections` copy an existing SwiGLU, `to_unfused` converts back; optional
+  `enable_compile` and `linear_backend`). `CrestMarginExpertRouter` selects a replacement expert **per
+  token** by cosine similarity to prototypes, and falls back to the frozen base below `min_similarity` or
+  `margin` (unlike `ExpertManager`, which is response-level). `backbone_snapshot` /
+  `check_backbone_unchanged` compare exact bytes. No trainer adapter uses it automatically.
+  Only SiLU FFNs can be fused (`ValueError` otherwise). **Saving:** fused keys (`gate_up_proj.*`) are not in
+  HF format, so a direct `save_pretrained` / `from_pretrained` re-initialises the FFNs and the framework
+  cannot intercept it. Unfuse first, and fuse again with `FusedSwiGLUMLP.from_mlp` after loading:
+
+  ```python
+  for layer, original in zip(model.model.layers, original_mlps):  # modules kept from before fusing
+      layer.mlp = layer.mlp.to_unfused(original)
+  check_no_fused_ffn(model)            # research_rl.models.model_interface; raises if any FFN is still fused
+  model.save_pretrained(path)
+  ```
 * **Parameter priors** (`optim/parameter_prior.py`): `TaskVector`, `TaskVectorPrior`,
   `project_onto_span`, `PriorSubspaceRule`, and `P2PriorRule` — the two-channel update of P²-MOPD
   (arXiv 2611.03953): `W = B + Σ α_k τ_k` per module, coefficient gradient `⟨G, τ⟩` from the unclipped
@@ -215,6 +312,12 @@ applied / skipped optimizer steps, training tokens, final loss / reward / grad-n
 evaluation outputs, environment (package versions, device). `hardware.gpu_metrics` stays
 `"NOT_TESTED"` unless `record_gpu_metrics` is called during a CUDA run.
 
+`status` is `created`, `completed`, `failed` (with `error`) or `no_steps` (training ended without a step; a
+killed process stays `created`). Further fields: `run_id`, `num_processes`, `saved_artifacts`
+(`nothing_saved` is true, with a warning, when no checkpoint or model was saved; corrected by a later
+`trainer.save_model`) and `resume_history` (source checkpoint, missing parts, config differences, and where
+the effective optimizer / scheduler state and learning rate came from). Replaced files are kept as `*.prev`.
+
 ## Extension contracts (V1.0: contract + tested reference implementation, not full papers)
 
 | Contract | Module | Reference implementation |
@@ -224,13 +327,16 @@ evaluation outputs, environment (package versions, device). `hardware.gpu_metric
 | Compute controller | `state/compute_controller.py` | `FixedDepth`, `ThresholdHalting`, `run_looped`, `ComputeLedger`, `best_of_depth` |
 | Agent environment | `rollout/agent_env.py` | TRL `environment_factory`-compatible `ResearchEnvironment`, `CalculatorEnv`, `EpisodeLog` credit math. OpenEnv (`trl.experimental.async_grpo.openenv_harness`) needs the separate `openenv` package — not installed, not tested |
 | Multi-teacher distillation | `trainers/multi_teacher.py` | teacher aggregation (mixture / product, per-sample weights for routing), masked KLs, `TeacherEnsemble` usable as TRL `teacher_model` (global static weights only: TRL does not pass a per-prompt domain to the teacher). `AsyncDistillationTrainer` needs a vLLM server — not tested |
-| Code-execution reward | `rewards/code_sandbox.py` | disabled by default; refuses to run without an isolated backend that declares no-network + resource limits; no local executor ships |
+| Code-execution reward | `rewards/code_sandbox.py` | disabled by default; refuses to run without an isolated backend that declares no-network + resource limits (a declaration by the operator; the framework cannot verify it); no local executor ships |
 
 Plugins register themselves in `research_rl.core.registry` (`TRAINERS`, `UPDATE_RULES`, `VERIFIERS`,
 `RECURRENT_STATES`, `COMPUTE_CONTROLLERS`, `PARAMETER_PRIORS`, `ENVIRONMENTS`, `ADVANTAGE_SHAPERS`),
-so a paper's code can live in its own package and be selected by name from an experiment config
-(advantage shapers by name through `build_run(..., advantage_shapers=["name"])`, not through an
-`ExperimentConfig` field).
+so a paper's code can live in its own package. The framework itself resolves only two of them by name:
+trainers (`trainer.algorithm` in an `ExperimentConfig`) and advantage shapers (through
+`build_run(..., advantage_shapers=["name"])`, not through an `ExperimentConfig` field). The other
+registries are lookup tables for your own code (e.g. `VERIFIERS.build("math")`): update rules, verifiers,
+priors, recurrent states, controllers and environments take effect only when you pass the objects to
+`build_run` or your own code, and an unknown key under the config's `extra` is stored but ignored.
 
 ## Tests and CI
 
@@ -248,5 +354,8 @@ ruff format --check && ruff check && mypy
 
 GitHub Actions (`.github/workflows/research_rl_ci.yml`) runs format/lint/type checks, the unit
 tests, the integration tests and the example smoke runs on CPU with `HF_HUB_OFFLINE=1`.
+
+Behaviour changes of 2026-12-03: [core and trainers](CHANGES_2026-12-03_core_trainers.md),
+[optimizer, state and models](CHANGES_2026-12-03_optim_models.md).
 
 See [API.md](API.md) for the API reference (generated from the docstrings) and [DEPLOY_GPU.md](DEPLOY_GPU.md) for running on the two RTX 5090 hosts.

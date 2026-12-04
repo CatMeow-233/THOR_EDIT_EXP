@@ -4,8 +4,9 @@ A single :class:`ExperimentConfig` describes one run of one study: which model, 
 which (TRL) trainer, which ResearchRL extensions. It round-trips through JSON/YAML and carries a
 ``config_version`` so that stored runs can be re-read after the schema evolves.
 
-The ``trainer.args`` mapping is passed *verbatim* to the corresponding TRL ``*Config`` class
-(``SFTConfig``, ``GRPOConfig``, ...); ResearchRL does not re-declare TRL's hundreds of options.
+The ``trainer.args`` mapping is passed to the corresponding TRL ``*Config`` class (``SFTConfig``,
+``GRPOConfig``, ...); ResearchRL does not re-declare TRL's hundreds of options. Two keys are owned by
+the framework: ``seed`` and ``output_dir`` are replaced (with a warning) by the top-level settings.
 """
 
 from __future__ import annotations
@@ -29,6 +30,30 @@ class ConfigError(ValueError):
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,127}$")
 
 
+# 修正：載入階段就檢查常見的 HF 數值參數（PyYAML 會把 1e-5 讀成字串）；其餘欄位由介面卡依 TRL 型別檢查。
+_NUMERIC_TRAINER_ARGS = frozenset(
+    """learning_rate weight_decay adam_beta1 adam_beta2 adam_epsilon max_grad_norm num_train_epochs max_steps
+    per_device_train_batch_size per_device_eval_batch_size gradient_accumulation_steps warmup_steps
+    logging_steps save_steps eval_steps save_total_limit label_smoothing_factor temperature top_p top_k min_p
+    beta epsilon num_generations num_iterations steps_per_generation max_completion_length max_length
+    data_seed""".split()
+)
+
+
+def numeric_string_error(key: str, value: str) -> ConfigError:
+    hint = ""
+    try:
+        hint = f"; write {float(value)!r} without quotes (YAML 1.1 needs the dot: 1.0e-5, not 1e-5)"
+    except ValueError:
+        pass
+    return ConfigError(f"trainer.args.{key} must be a number, got the string {value!r}{hint}")
+
+
+def _require_bool(name: str, value: Any) -> None:
+    if not isinstance(value, bool):  # 修正："false" 這種字串為真值，會安靜地啟用選項
+        raise ConfigError(f"{name} must be a bool (true/false without quotes), got {value!r}")
+
+
 def _is_safe_path_component(value: str) -> bool:
     """study_id / run_name become directory names: no separators, no '..', no leading dot."""
     return bool(_SAFE_COMPONENT.match(value)) and ".." not in value
@@ -46,6 +71,7 @@ class ModelSpec:
     def __post_init__(self) -> None:
         if self.dtype not in _SUPPORTED_DTYPES:
             raise ConfigError(f"model.dtype must be one of {_SUPPORTED_DTYPES}, got {self.dtype!r}")
+        _require_bool("model.trust_remote_code", self.trust_remote_code)
 
 
 @dataclass
@@ -64,6 +90,13 @@ class TrainerSpec:
 
     algorithm: str  # registry key: "sft", "dpo", "grpo", "rloo", "distillation", ...
     args: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.args, dict):
+            raise ConfigError(f"trainer.args must be a mapping, got {self.args!r}")
+        for key, value in self.args.items():
+            if key in _NUMERIC_TRAINER_ARGS and isinstance(value, str):
+                raise numeric_string_error(key, value)
 
 
 @dataclass
@@ -85,6 +118,8 @@ class OptimSpec:
     master_weights: bool = False
     write_rounding: str = "nearest"
     precision_check: str = "warn"
+    # 修正：檢查點裡的更新規則狀態對不上目前規則時，True 在載入前報錯，False 只警告（HookedOptimizer）。
+    strict_rule_state: bool = False
 
     def __post_init__(self) -> None:
         if self.write_rounding not in ("nearest", "stochastic"):
@@ -95,12 +130,17 @@ class OptimSpec:
             raise ConfigError(
                 f"optim.precision_check must be 'warn', 'error' or 'off', got {self.precision_check!r}"
             )
-        if not isinstance(self.master_weights, bool):
-            raise ConfigError(f"optim.master_weights must be a bool, got {self.master_weights!r}")
+        for name in ("hooked", "skip_zero_advantage_steps", "master_weights", "strict_rule_state"):
+            _require_bool(f"optim.{name}", getattr(self, name))
+        clip = self.clip_in_wrapper
+        if clip is not None and (isinstance(clip, bool) or not isinstance(clip, (int, float))):
+            raise ConfigError(f"optim.clip_in_wrapper must be a number or null, got {clip!r}")
         if self.write_rounding == "stochastic" and not self.hooked:
             raise ConfigError("optim.write_rounding='stochastic' needs optim.hooked=True")
         if self.master_weights and not self.hooked:
             raise ConfigError("optim.master_weights=True needs optim.hooked=True")
+        if self.strict_rule_state and not self.hooked:
+            raise ConfigError("optim.strict_rule_state=True needs optim.hooked=True")
         if self.precision_check == "error" and not self.hooked:
             raise ConfigError(
                 "optim.precision_check='error' needs optim.hooked=True: the check is done by HookedOptimizer "
@@ -123,7 +163,20 @@ class ExperimentConfig:
     config_version: str = CONFIG_VERSION
 
     def __post_init__(self) -> None:
-        if not _is_safe_path_component(self.study_id):
+        self.validate()
+
+    def validate(self) -> None:
+        """Check the values; also called when a run is built (configs may be edited after loading)."""
+        for section in (self.model, self.trainer, self.optim):
+            section.__post_init__()
+        # 修正：字串或布林 seed 以前要到 numpy 才報出看不懂的錯。
+        if isinstance(self.seed, bool) or not isinstance(self.seed, int):
+            raise ConfigError(f"seed must be an integer, got {self.seed!r}")
+        if not isinstance(self.tags, (list, tuple)) or not all(isinstance(t, str) for t in self.tags):
+            raise ConfigError(f"tags must be a list of strings, got {self.tags!r}")
+        if not isinstance(self.extra, dict):
+            raise ConfigError(f"extra must be a mapping, got {self.extra!r}")
+        if not isinstance(self.study_id, str) or not _is_safe_path_component(self.study_id):
             raise ConfigError(f"invalid study_id {self.study_id!r} (letters, digits, '-', '_', '.' only)")
         if self.run_name is not None and not _is_safe_path_component(self.run_name):
             raise ConfigError(f"invalid run_name {self.run_name!r} (letters, digits, '-', '_', '.' only)")

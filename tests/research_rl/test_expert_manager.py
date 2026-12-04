@@ -13,6 +13,11 @@ from pathlib import Path
 import pytest
 import safetensors.torch as st
 import torch
+# ruff: noqa: E402, I001
+# 缺套件時整檔跳過，而不是收集失敗
+pytest.importorskip("trl")
+pytest.importorskip("datasets")
+pytest.importorskip("accelerate")
 from datasets import Dataset
 from transformers import LlamaForCausalLM, TrainerCallback
 from trl import SFTConfig, SFTTrainer

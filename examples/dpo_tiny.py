@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ os.environ.setdefault("TRL_EXPERIMENTAL_SILENCE", "1")
 from datasets import Dataset, load_dataset
 
 import research_rl.trainers.dpo_adapter  # noqa: F401  (registers "dpo")
+from research_rl.core.checkpoint import CheckpointError
 from research_rl.core.config import ExperimentConfig
 from research_rl.models.tiny import save_tiny_model
 from research_rl.trainers import build_run
@@ -56,6 +58,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--output-dir", default=None, help="overrides config output_dir")
     p.add_argument("--max-steps", type=int, default=None, help="overrides trainer.args.max_steps")
     p.add_argument("--bf16", action="store_true", help="bf16 mixed precision (autocast; on CPU too)")
+    # 修正：預設不存任何檔案，這兩個旗標讓訓練結果可以留下來／續訓
+    p.add_argument("--save-steps", type=int, default=None, help="save a resumable checkpoint every N steps")
+    p.add_argument(
+        "--save-model", action="store_true", help="save the final model + tokenizer to <run_dir>/final_model"
+    )
+    again = p.add_mutually_exclusive_group()
+    again.add_argument("--resume", action="store_true", help="continue from this run's newest checkpoint")
+    again.add_argument(
+        "--overwrite", action="store_true", help="start over; old checkpoints move to trainer/superseded-<n>/"
+    )
     return p.parse_args(argv)
 
 
@@ -68,6 +80,8 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         exp.trainer.args["max_steps"] = args.max_steps
     if args.bf16:
         exp.trainer.args["bf16"] = True
+    if args.save_steps is not None:
+        exp.trainer.args.update(save_strategy="steps", save_steps=args.save_steps)
     if args.model is not None:
         exp.model.name_or_path = args.model
     if exp.model.name_or_path == TINY:
@@ -79,7 +93,18 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
         dataset = toy_dataset()
 
     run = build_run(exp, train_dataset=dataset, ref_model=args.ref_model)
-    record = run.train()
+    try:
+        record = run.train(resume_from_checkpoint=args.resume or None, overwrite=args.overwrite)
+    except CheckpointError:  # 修正：同目錄再跑一次時提示可用的旗標，錯誤仍照樣丟出
+        hint = (
+            "rerun with the original arguments, or start over with --overwrite"
+            if args.resume
+            else "add --resume to continue that run, --overwrite to start over, or use another --output-dir"
+        )
+        print(f"hint: {hint}", file=sys.stderr)
+        raise
+    if args.save_model:
+        run.trainer.save_model(str(exp.run_dir / "final_model"))
     summary = {
         k: record[k] for k in ("study_id", "algorithm", "status", "steps", "training_tokens", "final_metrics")
     }

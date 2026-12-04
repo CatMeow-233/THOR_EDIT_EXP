@@ -10,6 +10,11 @@ from pathlib import Path
 import pytest
 import torch
 import torch.nn.functional as F
+# ruff: noqa: E402, I001
+# 缺套件時整檔跳過，而不是收集失敗
+pytest.importorskip("trl")
+pytest.importorskip("datasets")
+pytest.importorskip("accelerate")
 from datasets import Dataset
 from trl import DPOConfig
 
@@ -357,6 +362,7 @@ def test_dpo_reference_model_from_path(tokenizer, tmp_path, tiny_model_dir):
 
 
 def test_dpo_with_lora_uses_adapter_free_base_as_reference(tokenizer, tmp_path):
+    pytest.importorskip("peft")
     from peft import LoraConfig
 
     exp = make_exp(tmp_path, "dpo", max_steps=1, per_device_train_batch_size=3, beta=0.5)
@@ -395,6 +401,7 @@ def test_dpo_with_prewrapped_peft_model_uses_frozen_initial_adapter(tokenizer, t
     """A ready-made ``PeftModel`` (non-zero adapter): no frozen policy copy; TRL's "ref" adapter copy is used."""
     import copy
 
+    pytest.importorskip("peft")
     from peft import LoraConfig, PeftModel, get_peft_model
 
     beta = 0.5

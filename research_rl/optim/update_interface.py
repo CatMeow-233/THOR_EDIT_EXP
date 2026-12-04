@@ -38,7 +38,7 @@ from typing import Any
 import torch
 
 from research_rl.core.registry import UPDATE_RULES
-from research_rl.models.parameter_mask import ParameterMask
+from research_rl.models.parameter_mask import MaskError, ParameterMask
 
 
 @dataclass
@@ -62,6 +62,10 @@ class UpdateRule:
     #: trainers raise ``ValueError`` at ``on_train_begin`` when ``skip_zero_advantage_steps=True``
     #: and any rule of the HookedOptimizer has this flag set.
     needs_every_step: bool = False
+    #: Optional unique key of this rule's checkpoint state. Rules are otherwise keyed by ``name`` (plus
+    #: an occurrence index among rules of the *same* name, so only same-named rules depend on order).
+    # 修正：同名規則可用 state_key 取得完全不受清單順序影響的檢查點鍵。
+    state_key: str | None = None
 
     # Which parameters need a pre-step snapshot (only those reach transform_update/pre_write/post_step).
     def tracks(self, name: str, param: torch.nn.Parameter) -> bool:
@@ -128,6 +132,28 @@ class MaskRule(UpdateRule):
         # mask is checkpointed and verified on resume (the caller re-creates the same mask).
         self.store_mask_in_checkpoint = store_mask_in_checkpoint
         self._device_cache: dict[tuple[str, torch.device], torch.Tensor] = {}
+        self._known_shapes: dict[str, tuple[int, ...]] | None = None  # filled by on_attach
+
+    def on_attach(self, optimizer: Any) -> None:
+        """Refuse masks whose names the optimizer was never told about (they would silently do nothing)."""
+        known = getattr(optimizer, "known_parameters", None) or optimizer.named_parameters
+        self._known_shapes = {n: tuple(p.shape) for n, p in known()}
+        self._check_names()
+
+    def _check_names(self) -> None:
+        # 修正：遮罩名稱對不上（多了 module. 前綴、權重共用別名…）時報錯，不再安靜地不作用。
+        if self._known_shapes is None:
+            return
+        unknown = [n for n in self.mask.names() if n not in self._known_shapes]
+        if unknown:
+            raise MaskError(
+                f"MaskRule: {len(unknown)} mask names are not parameter names of this optimizer: {unknown}. "
+                "The mask would silently do nothing for them; typical causes are a wrapper prefix (e.g. "
+                "'module.') or the alias of a tied weight (use the name model.named_parameters() reports)."
+            )
+        wrong = [n for n, m in self.mask.items() if tuple(m.shape) != self._known_shapes[n]]
+        if wrong:
+            raise MaskError(f"MaskRule: mask shapes differ from the parameter shapes for {wrong}")
 
     def _m(self, name: str, device: torch.device) -> torch.Tensor:
         key = (name, device)
@@ -145,7 +171,8 @@ class MaskRule(UpdateRule):
             return
         for name, p in named_params:
             if p.grad is not None and name in self.mask:
-                p.grad.mul_(self._m(name, p.grad.device).to(p.grad.dtype))
+                # 修正：就地歸零而不是相乘，被凍結元素上的 inf/NaN 不會變成 NaN 擴散出去。
+                p.grad.masked_fill_(~self._m(name, p.grad.device), 0)
 
     def pre_write(
         self, ctx: StepContext, name: str, param: torch.nn.Parameter, old: torch.Tensor, new: torch.Tensor
@@ -167,6 +194,7 @@ class MaskRule(UpdateRule):
         if "mask" in state:
             self.mask = ParameterMask.from_state_dict(state["mask"])
             self._device_cache.clear()
+            self._check_names()  # 修正：從檢查點換上的遮罩也要核對名稱
         saved = state.get("mask_sha256")
         if saved is not None and saved != self.mask_digest():
             raise ValueError(

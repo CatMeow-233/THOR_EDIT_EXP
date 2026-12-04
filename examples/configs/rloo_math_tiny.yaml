@@ -17,7 +17,7 @@ data:
   split: train
 trainer:
   algorithm: rloo
-  args:  # passed verbatim to trl.RLOOConfig
+  args:  # passed to trl.RLOOConfig (seed and output_dir are set by the framework; values given here are overridden)
     max_steps: 4
     per_device_train_batch_size: 8
     gradient_accumulation_steps: 1

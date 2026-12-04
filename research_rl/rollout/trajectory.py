@@ -192,12 +192,19 @@ class RolloutBatch:
                     completion_ids=self.completion_ids[i].tolist(),
                     completion_mask=self.completion_mask[i].tolist(),
                     reward=float(self.rewards[i]),
-                    advantage=float(a) if a.numel() == 1 else float(a.float().mean()),
+                    advantage=float(a) if a.numel() == 1 else _masked_mean(a, self.completion_mask[i]),
                     policy_version=self.policy_version,
                     expert=None if self.expert_ids is None else self.expert_ids[i],
                 )
             )
         return out
+
+
+def _masked_mean(values: torch.Tensor, mask: torch.Tensor) -> float:
+    """Mean of per-token ``values`` over the real completion tokens (0.0 if there is none)."""
+    # 修正：原本對整列取平均，把 padding 的 0 也算進去，短輸出的優勢值會被低估。
+    m = mask.bool()
+    return float(values.float()[m].mean()) if bool(m.any()) else 0.0
 
 
 class TrajectoryBuffer:

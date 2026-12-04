@@ -59,6 +59,24 @@ def is_swiglu(module: nn.Module) -> bool:
     return all(isinstance(getattr(module, n, None), nn.Linear) for n in SWIGLU_NAMES)
 
 
+_FUSED_HINT = (
+    "it is a fused SwiGLU FFN (gate/up packed in `gate_up_proj`), which channel tools, ExpertManager and HF "
+    "checkpoints cannot read; restore it first with `layer.mlp = layer.mlp.to_unfused(original_mlp)`"
+)
+
+
+def is_fused_swiglu(module: object) -> bool:
+    """Duck-typed :class:`research_rl.models.efficient_ffn.FusedSwiGLUMLP` check (no import)."""
+    return hasattr(module, "gate_up_proj") and hasattr(module, "to_unfused")
+
+
+def check_no_fused_ffn(model: nn.Module) -> None:
+    """Raise if ``model`` holds fused FFNs: their keys are not HF keys, so a reload re-initialises the FFN."""
+    fused = [n or "<root>" for n, m in model.named_modules() if is_fused_swiglu(m)]
+    if fused:
+        raise ModelInterfaceError(f"modules {fused}: {_FUSED_HINT} before saving")
+
+
 def get_decoder_layers(model: nn.Module) -> tuple[str, nn.ModuleList]:
     """Return ``(path, layers)`` for the decoder block list of an HF causal LM."""
     for path in ("model.layers", "model.model.layers", "transformer.h", "layers"):
@@ -101,6 +119,9 @@ def find_swiglu_ffns(
             module_path = f"{module_path}.experts.{name}"
         elif expert is not None:
             raise ModelInterfaceError(f"layer {i} has no expert container but expert={expert!r} was given")
+        # 修正：融合後的 FFN 給出明確指引（先用 to_unfused 還原），而不是只說「沒有 SwiGLU」。
+        if is_fused_swiglu(mlp):
+            raise ModelInterfaceError(f"layer {i}: {_FUSED_HINT}")
         if mlp is None or not is_swiglu(mlp):
             raise ModelInterfaceError(f"layer {i} has no SwiGLU `mlp` (found {type(mlp).__name__})")
         refs.append(SwiGLURef(layer_index=i, module_path=module_path, module=mlp))

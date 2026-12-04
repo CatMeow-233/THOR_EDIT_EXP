@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from abc import ABC, abstractmethod
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -25,6 +26,14 @@ STATUSES: tuple[str, ...] = ("correct", "incorrect", "format_error", "no_answer"
 
 class FatalVerifierError(RuntimeError):
     """An error that must abort reward computation instead of being scored as ``status="error"``."""
+
+
+class VerifierOutageError(FatalVerifierError):
+    """Too many completions of one batch could not be graded at all (sandbox down, verifier crashing)."""
+
+
+class MissingTruncationSignalError(ValueError):
+    """Strict mode: no way to tell finished completions from length-truncated ones."""
 
 
 @dataclass(frozen=True)
@@ -173,7 +182,11 @@ class TRLRewardFunction:
         none_on_error: bool = False,
         log_status_metrics: bool = True,
         max_error_frac: float | None = None,
+        max_outage_frac: float | None = 0.5,
+        require_truncation_signal: bool = False,
     ) -> None:
+        if max_outage_frac is not None and not 0.0 <= max_outage_frac < 1.0:
+            raise ValueError(f"max_outage_frac must be in [0, 1) or None, got {max_outage_frac!r}")
         if max_error_frac is not None and not 0.0 <= max_error_frac < 1.0:
             raise ValueError(f"max_error_frac must be in [0, 1) or None, got {max_error_frac!r}")
         if not isinstance(verifier, Verifier):
@@ -186,7 +199,25 @@ class TRLRewardFunction:
         self.none_on_error = none_on_error
         self.log_status_metrics = log_status_metrics
         self.max_error_frac = max_error_frac
+        self.max_outage_frac = max_outage_frac
+        self.require_truncation_signal = require_truncation_signal
+        self._warned_truncation = False
+        self._warned_all_bad_reference = False
+        if self.eos_token_ids is None and truncated_key is None:
+            self._no_truncation_signal("neither eos_token_ids nor truncated_key is set")
         self.last_results: list[VerificationResult] = []
+
+    def _no_truncation_signal(self, why: str) -> None:
+        # 修正：沒有截斷訊號時，被長度切斷的 "12|0" 會被當成寫完的 12 給分；警告一次，嚴格模式直接報錯。
+        message = (
+            f"{self.__name__}: {why}, so completions cut by max_completion_length are graded as if they were "
+            "finished. Pass eos_token_ids=collect_eos_token_ids(tokenizer, model.generation_config)."
+        )
+        if self.require_truncation_signal:
+            raise MissingTruncationSignalError(message)
+        if not self._warned_truncation:
+            self._warned_truncation = True
+            warnings.warn(message, UserWarning, stacklevel=4)
 
     def _truncation_flags(self, n: int, completion_ids: Any, kwargs: Mapping[str, Any]) -> list[bool | None]:
         if self.truncated_key is not None:
@@ -202,6 +233,8 @@ class TRLRewardFunction:
             _check_len("completion_ids", ids, n)
             # TRL keeps completion ids up to and including the first EOS: no final EOS == cut by length.
             return [len(seq) == 0 or int(seq[-1]) not in self.eos_token_ids for seq in ids]
+        if self.eos_token_ids is not None:  # eos_token_ids 有設定，但呼叫端沒給 completion_ids
+            self._no_truncation_signal("eos_token_ids is set but the call passed no completion_ids")
         return [None] * n
 
     def __call__(
@@ -235,6 +268,23 @@ class TRLRewardFunction:
                 f"{self.__name__}: {len(errors)}/{n} completions scored status='error' "
                 f"(> max_error_frac={self.max_error_frac}); first error details: {errors[0].details}"
             )
+        # 修正：沙盒斷線／驗證器當掉時整批會安靜地得 0 分，看起來像模型答錯；預設改成報錯。
+        # 參考答案本身不合法（bad_reference）屬於資料問題，不算故障，仍由 max_error_frac 管。
+        outages = [r for r in errors if r.details.get("reason") != "bad_reference"]
+        if self.max_outage_frac is not None and n and len(outages) / n > self.max_outage_frac:
+            raise VerifierOutageError(
+                f"{self.__name__}: {len(outages)}/{n} completions could not be graded "
+                f"(> max_outage_frac={self.max_outage_frac}; None disables this check); "
+                f"first error details: {outages[0].details}"
+            )
+        if n and len(errors) == n and not outages and not self._warned_all_bad_reference:
+            self._warned_all_bad_reference = True
+            warnings.warn(
+                f"{self.__name__}: every reference of the batch is invalid ({errors[0].details}); all rewards "
+                "are the error reward. Set max_error_frac to make this fatal.",
+                UserWarning,
+                stacklevel=2,
+            )
         return [None if (self.none_on_error and r.status == "error") else r.reward for r in results]
 
     def __repr__(self) -> str:
@@ -259,6 +309,8 @@ def as_trl_reward_func(
     none_on_error: bool = False,
     log_status_metrics: bool = True,
     max_error_frac: float | None = None,
+    max_outage_frac: float | None = 0.5,
+    require_truncation_signal: bool = False,
 ) -> TRLRewardFunction:
     """Wrap ``verifier`` as a TRL ``reward_funcs`` entry.
 
@@ -273,6 +325,11 @@ def as_trl_reward_func(
         none_on_error: return ``None`` (TRL: "reward not applicable", excluded from the sum) for
             ``status="error"`` instead of the scheme's error reward.
         log_status_metrics: log the fraction of each status via TRL's ``log_metric`` kwarg when available.
+        max_outage_frac: raise :class:`VerifierOutageError` when more than this fraction of a batch could not
+            be graded for a reason other than an invalid reference (sandbox unreachable / timed out, exception
+            in the verifier). Default 0.5, so a fully failing batch is always fatal; ``None``: off.
+        require_truncation_signal: strict mode - raise :class:`MissingTruncationSignalError` instead of warning
+            (once) when neither ``eos_token_ids`` nor ``truncated_key`` is set, or no ``completion_ids`` arrive.
         max_error_frac: if set, raise ``ValueError`` when more than this fraction of a batch scores
             ``status="error"`` (e.g. a column of ``None`` / unparsable references). Default ``None``: off.
 
@@ -292,4 +349,18 @@ def as_trl_reward_func(
         none_on_error=none_on_error,
         log_status_metrics=log_status_metrics,
         max_error_frac=max_error_frac,
+        max_outage_frac=max_outage_frac,
+        require_truncation_signal=require_truncation_signal,
     )
+
+
+def collect_eos_token_ids(tokenizer: Any, generation_config: Any = None) -> list[int]:
+    """EOS ids for ``eos_token_ids=``: the tokenizer's EOS plus ``generation_config.eos_token_id`` (as TRL uses)."""
+    ids: list[int] = []
+    for value in (tokenizer.eos_token_id, getattr(generation_config, "eos_token_id", None)):
+        for i in [value] if isinstance(value, int) else list(value or []):
+            if int(i) not in ids:
+                ids.append(int(i))
+    if not ids:
+        raise ValueError("neither the tokenizer nor the generation config defines an EOS token id")
+    return ids

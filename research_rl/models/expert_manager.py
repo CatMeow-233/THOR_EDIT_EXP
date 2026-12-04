@@ -78,6 +78,7 @@ from torch import nn
 
 from research_rl.models.model_interface import (
     ModelInterfaceError,
+    check_no_fused_ffn,
     find_swiglu_ffns,
     fingerprint,
     get_decoder_layers,
@@ -404,6 +405,9 @@ class ExpertManager:
         keep = set(self.expert_parameter_names(self._trainable)) if self._trainable else set()
         for n, p in self.model.named_parameters():
             p.requires_grad_(n in keep)
+            if n not in keep:
+                # 修正：清掉被凍結參數殘留的梯度，否則沿用的最佳化器仍會移動「已凍結」的專家。
+                p.grad = None
 
     def _check_or_record_backbone(self, rebaseline: bool) -> str:
         """Record the backbone reference if there is none (or ``rebaseline``); otherwise verify it."""
@@ -601,6 +605,7 @@ class ExpertManager:
         Loadable with ``AutoModelForCausalLM.from_pretrained`` without ResearchRL. No model copy is
         made: the attached model is saved with :meth:`merged_state_dict`.
         """
+        check_no_fused_ffn(self.model)  # 修正：未掛專家的層若是融合 FFN，匯出的鍵不是 HF 格式，先報錯
         path = Path(path)
         state = self.merged_state_dict(name)
         self.model.save_pretrained(str(path), state_dict=state, **save_kwargs)  # type: ignore[operator]

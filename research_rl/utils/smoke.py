@@ -69,8 +69,12 @@ def trl_rules_smoke(output_dir: str | Path, steps: int = 2, bf16: bool = False) 
     record = run.train()
     w_after = dict(run.trainer.model.named_parameters())[MASKED].detach()
     opt = run.hooked_optimizer
+    on_cuda = w_after.device.type == "cuda"
+    uuid = getattr(torch.cuda.get_device_properties(w_after.device), "uuid", None) if on_cuda else None
     return {
         "device": str(w_after.device),
+        # 修正：記下實體裝置的 UUID，才能確認訓練步真的跑在指定的卡上。
+        "device_uuid": None if uuid is None else str(uuid),
         "applied_updates": opt.applied_updates if opt is not None else None,
         "mask_bit_exact": bool(torch.equal(frozen_before, w_after[w_after.shape[0] // 2 :].cpu())),
         "p2_coefficients_moved": bool(not torch.equal(alpha_before, prior.coefficients)),

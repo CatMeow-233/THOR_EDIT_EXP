@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -29,15 +31,59 @@ from research_rl.models.tiny import build_char_tokenizer, build_tiny_llama
 from research_rl.optim import HookedOptimizer, MaskRule
 
 
+def visible_devices_for(index: int, current: str | None) -> str:
+    """``CUDA_VISIBLE_DEVICES`` that leaves only device ``index`` of the currently visible ones."""
+    if not current:
+        return str(index)
+    entries = [e.strip() for e in current.split(",") if e.strip()]
+    if not 0 <= index < len(entries):
+        raise ValueError(f"cuda:{index} is not among CUDA_VISIBLE_DEVICES={current!r}")
+    return entries[index]
+
+
+def on_requested_device(trl: dict, requested_uuid: str | None) -> bool:
+    """Did the TRL step provably run on the requested card? Unknown UUIDs count as no."""
+    return (
+        str(trl.get("device", "")).startswith("cuda")
+        and requested_uuid is not None
+        and trl.get("device_uuid") == requested_uuid
+    )
+
+
+def run_trl_step(out_dir: Path, dev: torch.device, device_count: int) -> dict:
+    """The TRL step on ``dev``: HF Trainer always uses cuda:0, so other cards need their own process."""
+    # 修正：以前 --device cuda:1 的 TRL 訓練步其實跑在 cuda:0，卻仍回報通過。
+    index = dev.index or 0
+    if index == 0 and device_count == 1:
+        from research_rl.utils.smoke import trl_rules_smoke
+
+        return trl_rules_smoke(out_dir, steps=2, bf16=True)
+    env = dict(os.environ)
+    env["CUDA_VISIBLE_DEVICES"] = visible_devices_for(index, env.get("CUDA_VISIBLE_DEVICES"))
+    result = out_dir.with_name(f"{out_dir.name}_cuda{index}.json")
+    result.unlink(missing_ok=True)
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--trl-step-only", str(out_dir)]
+    proc = subprocess.run([*cmd, "--out", str(result)], env=env, check=False)
+    if proc.returncode != 0 or not result.exists():
+        return {"device": "none", "error": f"TRL step process exited with {proc.returncode}"}
+    return json.loads(result.read_text())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--out", default="runs/gpu/cuda_smoke.json")
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--trl-step-only", metavar="DIR", default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if args.trl_step_only:  # child process of run_trl_step, pinned to one card
+        from research_rl.utils.smoke import trl_rules_smoke
+
+        out.write_text(json.dumps(trl_rules_smoke(args.trl_step_only, steps=2, bf16=True)))
+        return 0
 
     report: dict = {"script": "cuda_smoke_test", "torch": torch.__version__, "cuda_build": torch.version.cuda}
     if not torch.cuda.is_available():
@@ -98,18 +144,18 @@ def main() -> int:
     checks["mask_bit_exact_on_gpu"] = bool(torch.equal(frozen_before, w.detach()[w.shape[0] // 2 :]))
     checks["peak_memory_mib"] = round(torch.cuda.max_memory_allocated(dev) / 2**20, 2)
     # 4. a real TRL step with MaskRule + P2PriorRule: Accelerate moves optimizer/rule state to the GPU
-    from research_rl.utils.smoke import trl_rules_smoke
-
-    trl = trl_rules_smoke(out.parent / "cuda_smoke_trl", steps=2, bf16=True)
+    trl = run_trl_step(out.parent / "cuda_smoke_trl", dev, torch.cuda.device_count())
+    uuid = getattr(props, "uuid", None)
     checks["trl_rules"] = trl
+    checks["trl_on_requested_device"] = on_requested_device(trl, None if uuid is None else str(uuid))
     report["checks"] = checks
     ok = (
         checks["bf16_matmul_ok"]
         and checks["loss_finite"]
         and checks["mask_bit_exact_on_gpu"]
+        and checks["trl_on_requested_device"]
         and trl["mask_bit_exact"]
         and trl["p2_coefficients_moved"]
-        and trl["device"].startswith("cuda")
     )
     report["status"] = "PASSED" if ok else "FAILED"
     report["measured_on"] = "cuda"

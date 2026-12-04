@@ -161,6 +161,13 @@ class ResearchEnvironment:
     def __init__(self) -> None:
         self._episode = EpisodeLog()
         self._num_resets = 0
+        self._done = False
+        self._reward_cached = False
+
+    @property
+    def done(self) -> bool:
+        """Has the episode ended (:meth:`_end_episode`)? No further turn can be recorded until ``reset``."""
+        return self._done
 
     @property
     def episode(self) -> EpisodeLog:
@@ -174,12 +181,15 @@ class ResearchEnvironment:
         """Start a new episode. ``kwargs`` is the dataset row TRL passes (``prompt`` and other columns)."""
         self._episode = EpisodeLog()
         self._num_resets += 1
+        self._done = False
+        self._reward_cached = False
         return self._on_reset(**kwargs)
 
     def get_reward(self) -> float:
         """Total episode reward (per-turn rewards + terminal reward); called once per rollout by TRL."""
         if self._episode.final_reward is None:
             self._episode.set_final_reward(self._terminal_reward())
+            self._reward_cached = True
         return self._episode.total_reward()
 
     # ------------------------------------------------------------------ hooks for subclasses (private)
@@ -190,7 +200,17 @@ class ResearchEnvironment:
         return 0.0
 
     def _record(self, action: str, observation: str, reward: float = 0.0, **info: Any) -> None:
+        if self._done:
+            raise RuntimeError("the episode is over; call reset() before recording another turn")
+        # 修正：get_reward 之後又有工具呼叫時，先前快取的終局獎勵已過期，必須重算。
+        if self._reward_cached:
+            self._episode.final_reward = None
+            self._reward_cached = False
         self._episode.add(action, observation, reward, **info)
+
+    def _end_episode(self) -> None:
+        """Mark the episode as finished (private: TRL would expose a public method as a tool)."""
+        self._done = True
 
 
 def _number(x: Any) -> float:
@@ -206,7 +226,8 @@ class CalculatorEnv(ResearchEnvironment):
 
     ``reset(target=..., **row)`` reads the target from the dataset row. Each tool call costs
     ``step_penalty`` (a per-turn reward); the terminal reward is 1.0 if the last tool result equals
-    the target (|diff| ≤ 1e-9), else 0.0. Pure arithmetic on floats — no code is executed.
+    the target (|diff| ≤ 1e-9), else 0.0. The episode ends (``done``) with the ``max_calls``-th call; further
+    calls raise ``RuntimeError`` (TRL hands the model an error result) and do not change the reward. Pure arithmetic on floats — no code is executed.
     """
 
     def __init__(self, step_penalty: float = 0.01, max_calls: int = 8) -> None:
@@ -224,10 +245,14 @@ class CalculatorEnv(ResearchEnvironment):
         return f"\nReach the number {self._target:g} using the add and multiply tools."
 
     def _apply(self, name: str, a: Any, b: Any, value: float) -> float:
-        if len(self._episode) >= self._max_calls:
+        if self.done or len(self._episode) >= self._max_calls:
+            self._end_episode()
             raise RuntimeError(f"tool-call budget of {self._max_calls} exhausted")
         self._last = value
         self._record(f"{name}({a}, {b})", f"{value:g}", -self._step_penalty, result=value)
+        # 修正：用完最後一次呼叫就結束回合；之後的呼叫只會報錯，不會改變分數。
+        if len(self._episode) >= self._max_calls:
+            self._end_episode()
         return value
 
     def _terminal_reward(self) -> float:

@@ -995,6 +995,7 @@ def test_state_dict_weights_only_roundtrip_is_bit_exact(rounding):
 
 
 def test_accelerated_optimizer_prepare_roundtrip_keeps_fp32_state():
+    pytest.importorskip("accelerate")
     from accelerate import Accelerator
     from accelerate.optimizer import AcceleratedOptimizer
 
@@ -1149,6 +1150,8 @@ def test_optim_spec_precision_fields_and_back_compat():
 
 # ------------------------------------------------------------------------------- TRL / HF Trainer
 def _sft_trainer(tokenizer, out_dir, *, max_steps, rounding, save_steps=None, model_seed=0, **precision):
+    for module in ("trl", "datasets", "accelerate"):
+        pytest.importorskip(module)
     from datasets import Dataset
     from trl import SFTConfig, SFTTrainer
 
@@ -1231,6 +1234,8 @@ def test_trl_sft_bf16_master_weights_resume_is_bit_identical(tokenizer, tmp_path
 
 @pytest.mark.integration
 def test_second_train_call_reuses_the_hooked_optimizer_and_its_masters(tokenizer, tmp_path):
+    for module in ("trl", "datasets", "accelerate"):
+        pytest.importorskip(module)
     from accelerate.optimizer import AcceleratedOptimizer
 
     from research_rl.optim import unwrap_hooked
@@ -1302,6 +1307,8 @@ def test_precision_info_counts_trainable_parameters_only():
 def test_build_passes_precision_options_and_records_them(tokenizer, tmp_path):
     import json
 
+    for module in ("trl", "datasets", "accelerate"):
+        pytest.importorskip(module)
     from datasets import Dataset
 
     import research_rl.trainers.sft_adapter  # noqa: F401  (registers the adapter)

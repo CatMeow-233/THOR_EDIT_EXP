@@ -97,7 +97,13 @@ class DPOAdapter(TrainerAdapter):
             raise ValueError(f"config asks for {exp.trainer.algorithm!r}, adapter is {self.algorithm!r}")
         torch.manual_seed(exp.seed)
         if model is None or isinstance(model, str):
-            spec = exp.model if model is None else dataclasses.replace(exp.model, name_or_path=model)
+            # 修正：路徑覆寫時 revision 歸零，分詞器與紀錄也跟著覆寫後的模型（與 SFT 一致）。
+            spec = (
+                exp.model
+                if model is None
+                else dataclasses.replace(exp.model, name_or_path=model, revision=None)
+            )
+            kwargs["model_spec"] = spec
             model = load_causal_lm(spec)
         if isinstance(ref_model, str):
             ref_model = load_causal_lm(dataclasses.replace(exp.model, name_or_path=ref_model, revision=None))

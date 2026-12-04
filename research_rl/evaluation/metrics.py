@@ -184,6 +184,15 @@ def _model_device(model: nn.Module) -> torch.device:
     return next(model.parameters()).device
 
 
+# 修正：一次轉成 float64 的元素上限（約 32 MB），避免整批全詞表的 float64 張量。
+_MAX_FLOAT64_ELEMENTS = 4_194_304
+
+
+def _position_chunks(n: int, vocab: int) -> range:
+    """Start offsets (``.step`` = chunk length) of position chunks bounded by ``_MAX_FLOAT64_ELEMENTS``."""
+    return range(0, n, max(1, _MAX_FLOAT64_ELEMENTS // max(1, vocab)))
+
+
 @torch.no_grad()
 def sequence_nll(
     model: nn.Module,
@@ -244,11 +253,17 @@ def sequence_nll(
                 attention[row, : len(ids)] = 1
                 target_mask[row, : len(ids)] = torch.tensor(flags)
             logits = model(input_ids=input_ids.to(device), attention_mask=attention.to(device)).logits
-            logp = torch.log_softmax(logits[:, :-1].double(), dim=-1).cpu()
             targets = input_ids[:, 1:]
-            token_nll = -logp.gather(-1, targets.unsqueeze(-1)).squeeze(-1)
             mask = target_mask[:, 1:]
-            token_nll = torch.where(mask, token_nll, torch.zeros_like(token_nll))
+            # 修正：MPS 沒有 float64、CUDA 會爆記憶體；只取要計分的位置，分塊搬到 CPU 後才轉 float64。
+            token_nll = torch.zeros(targets.shape, dtype=torch.float64)
+            rows, cols = mask.nonzero(as_tuple=True)
+            offsets = _position_chunks(len(rows), logits.shape[-1])
+            for o in offsets:
+                r, c = rows[o : o + offsets.step], cols[o : o + offsets.step]
+                part = logits[r.to(logits.device), c.to(logits.device)].cpu().double()
+                logp = torch.log_softmax(part, dim=-1)
+                token_nll[r, c] = -logp.gather(-1, targets[r, c].unsqueeze(-1)).squeeze(-1)
             per_nll.extend(float(v) for v in token_nll.sum(dim=1))
             per_tok.extend(int(v) for v in mask.sum(dim=1))
     finally:

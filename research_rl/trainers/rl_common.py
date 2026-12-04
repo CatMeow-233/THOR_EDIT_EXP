@@ -189,6 +189,8 @@ from research_rl.rollout.trajectory import RolloutBatch, TrajectoryBuffer
 from research_rl.trainers.base import ResearchRun, TrainerAdapter
 
 ROLLOUT_COMPONENT = "rl_rollouts"
+# research_components key of an ``expert_manager=`` passed to the trainer (structure only, no weights).
+EXPERT_COMPONENT = "expert_manager"
 # research_components key prefix of stateful advantage shapers: f"{prefix}/{index}/{name}".
 ADVANTAGE_SHAPER_COMPONENT = "advantage_shaper"
 # Per-sample bool (B,) stamped on generation batches: does the sample carry a learning signal?
@@ -473,6 +475,11 @@ class RLRolloutMixin:
         if expert_manager is not None:
             self._rr_check_experts_after_init()
         self.research_components.setdefault(ROLLOUT_COMPONENT, self.trajectory_buffer)
+        # 修正：專家結構隨檢查點保存；使用者已用別的名字登記同一個物件時不重複登記。
+        if expert_manager is not None and not any(
+            c is expert_manager for c in self.research_components.values()
+        ):
+            self.research_components.setdefault(EXPERT_COMPONENT, expert_manager)
         for index, shaper in enumerate(self.advantage_shapers):
             if isinstance(shaper, StatefulComponent):  # its state travels with checkpoints
                 key = f"{ADVANTAGE_SHAPER_COMPONENT}/{index}/{self._rr_shaper_name(shaper)}"
@@ -1141,14 +1148,26 @@ class RLRolloutMixin:
 
 # ---------------------------------------------------------------------------------- recording
 class RolloutRecordCallback(TrainerCallback):
-    """Copies the trajectory-buffer counters into ``record.json`` under ``"rollout"``."""
+    """Copies the trajectory-buffer counters into ``record.json`` under ``"rollout"``.
 
-    def __init__(self, recorder: ExperimentRecorder, buffer: TrajectoryBuffer) -> None:
+    With several processes the counters are rank 0's only; ``scope``/``num_processes`` say so.
+    """
+
+    def __init__(
+        self, recorder: ExperimentRecorder, buffer: TrajectoryBuffer, num_processes: int = 1
+    ) -> None:
         self.recorder = recorder
         self.buffer = buffer
+        self.num_processes = int(num_processes)
+
+    def record_counters(self) -> None:
+        counters: dict[str, Any] = dict(self.buffer.counters())
+        if self.num_processes > 1:  # 修正：多行程時標明這只是主行程自己的計數
+            counters.update(scope="rank0_local", num_processes=self.num_processes)
+        self.recorder.set_extra("rollout", counters)
 
     def on_step_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> None:
-        self.recorder.set_extra("rollout", self.buffer.counters())
+        self.record_counters()
 
 
 class RLTrainerAdapter(TrainerAdapter):
@@ -1177,6 +1196,9 @@ class RLTrainerAdapter(TrainerAdapter):
         run = super().build(exp, **kwargs)
         run.info["is_reinforcement_learning"] = True
         if run.recorder is not None:
-            run.recorder.set_extra("rollout", run.trainer.trajectory_buffer.counters())
-            run.trainer.add_callback(RolloutRecordCallback(run.recorder, run.trainer.trajectory_buffer))
+            record = RolloutRecordCallback(
+                run.recorder, run.trainer.trajectory_buffer, int(run.trainer.accelerator.num_processes)
+            )
+            record.record_counters()
+            run.trainer.add_callback(record)
         return run

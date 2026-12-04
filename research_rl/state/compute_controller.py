@@ -19,6 +19,7 @@ Reference controllers: :class:`FixedDepth`, :class:`ThresholdHalting`. Learned h
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -273,12 +274,18 @@ def best_of_depth(
     call_id: str | None = None,
     sample_ids: Sequence[Hashable] | None = None,
     iterations_computed: torch.Tensor | Sequence[int] | None = None,
+    all_nan: str = "error",
 ) -> BestOfDepthResult:
     """Pick, per sample, the depth whose output scores highest (ties → earliest depth).
+
+    NaN scores are never selected. A sample whose scores are NaN at every depth raises ``ValueError``
+    (``all_nan="error"``, default) or gets depth 1 with a ``UserWarning`` (``all_nan="first"``).
 
     The recorded cost uses the iterations actually computed (default: all D depths per sample),
     not the selected depth — selecting depth 2 of 8 still paid for 8 iterations.
     """
+    if all_nan not in ("error", "first"):
+        raise ValueError(f"all_nan must be 'error' or 'first', got {all_nan!r}")
     outs = (
         outputs_per_depth
         if isinstance(outputs_per_depth, torch.Tensor)
@@ -289,6 +296,19 @@ def best_of_depth(
     if scores.shape != (d, b):
         raise ValueError(f"scorer must return one score per sample, got shape {tuple(scores.shape)}")
     best = scores.argmax(dim=0)  # first maximal index on ties
+    # 修正：torch.argmax 把 NaN 當最大值；NaN 深度不可被選中（原本的 scores 不改）。
+    nan = torch.isnan(scores)
+    if bool(nan.any()):
+        lost = nan.all(dim=0)
+        if bool(lost.any()):
+            rows = lost.nonzero().squeeze(1).tolist()
+            msg = f"best_of_depth: every depth has a NaN score for samples {rows}"
+            if all_nan == "error":
+                raise ValueError(msg + "; pass all_nan='first' to take depth 1 for them")
+            warnings.warn(msg + "; depth 1 is used for them", UserWarning, stacklevel=2)
+        valid_best = scores.masked_fill(nan, -torch.inf).amax(dim=0)
+        # First non-NaN depth reaching the maximum (a real -inf must not tie with a masked NaN).
+        best = ((scores == valid_best) & ~nan).to(torch.int8).argmax(dim=0)
     gather_idx = best.reshape(1, b, *([1] * (outs.dim() - 2))).expand(1, *outs.shape[1:])
     selected = outs.gather(0, gather_idx).squeeze(0)
     entry = None

@@ -9,9 +9,6 @@ from typing import Any
 
 import pytest
 import torch
-from datasets import Dataset
-from trl import GRPOConfig, GRPOTrainer
-from trl.trainer.utils import get_callable_name, is_async_callable
 
 from research_rl.core.registry import VERIFIERS
 from research_rl.rewards import (
@@ -158,8 +155,10 @@ def test_reward_func_conversational_completions_and_custom_key():
     prompts = [[{"role": "user", "content": "q"}]] * 5
     kw, _ = _trl_kwargs(solution=ANSWERS, answer=["wrong"] * 5)
     assert fn(prompts=prompts, completions=convs, **kw) == EXPECTED_REWARD
-    assert fn.__name__ == "gsm8k_acc" and get_callable_name(fn) == "gsm8k_acc"
-    assert not is_async_callable(fn)
+    assert fn.__name__ == "gsm8k_acc"
+    trl_utils = pytest.importorskip("trl.trainer.utils")
+    assert trl_utils.get_callable_name(fn) == "gsm8k_acc"
+    assert not trl_utils.is_async_callable(fn)
 
 
 def test_reward_func_truncation_from_completion_ids():
@@ -262,6 +261,11 @@ class _Recorder:
 
 @pytest.mark.integration
 def test_grpo_trainer_one_step_with_math_reward(tiny_model_dir, tmp_path):
+    pytest.importorskip("trl")
+    pytest.importorskip("accelerate")
+    Dataset = pytest.importorskip("datasets").Dataset
+    from trl import GRPOConfig, GRPOTrainer
+
     rows = [
         {"prompt": [{"role": "user", "content": f"{a}+{b}"}], "answer": str(a + b)}
         for a in range(2)

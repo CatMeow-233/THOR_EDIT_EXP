@@ -217,6 +217,13 @@ class CodeExecutionVerifier(BaseVerifier):
         check_sandbox(self.policy, backend)
         if language not in self.policy.languages:
             raise SandboxDisabledError(f"language {language!r} not allowed by policy {self.policy.languages}")
+        # 修正：HTTP 逾時比單題時限短時，跑得久的合法程式會全部變成 sandbox_error；建構時就擋下。
+        timeout = getattr(backend, "request_timeout_s", None)
+        if isinstance(timeout, (int, float)) and timeout < self.policy.time_limit_s:
+            raise ValueError(
+                f"backend request_timeout_s={timeout} is shorter than policy.time_limit_s="
+                f"{self.policy.time_limit_s}; every slow program would be scored as a sandbox error"
+            )
 
     def verify(self, completion: str | None, reference: Any, **meta: Any) -> VerificationResult:
         check_sandbox(self.policy, self.backend)  # re-checked: guarantees may be dynamic properties
@@ -291,6 +298,8 @@ class SandboxFusionBackend:
             container without network, cgroup memory limit). Required; nothing is assumed.
         transport: ``(url, body, headers, timeout) -> (http_status, body)``; defaults to
             :func:`urllib_transport`. Tests inject a fake transport.
+        request_timeout_s: HTTP timeout. ``None`` (default): at least 60 s and always longer than the request's
+            compile + run limits. An explicit value shorter than the policy's ``time_limit_s`` is refused.
     """
 
     def __init__(
@@ -299,7 +308,7 @@ class SandboxFusionBackend:
         guarantees: IsolationGuarantees,
         *,
         transport: Transport | None = None,
-        request_timeout_s: float = 60.0,
+        request_timeout_s: float | None = None,
     ) -> None:
         parsed = urllib.parse.urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -328,8 +337,14 @@ class SandboxFusionBackend:
     def run(self, request: ExecutionRequest) -> ExecutionResult:
         body = json.dumps(self.payload(request)).encode()
         headers = {"Content-Type": "application/json"}
+        # 修正：伺服器端編譯與執行各可用滿 time_limit_s，HTTP 逾時必須比兩者相加更長。
+        timeout = self.request_timeout_s
+        if timeout is None:
+            timeout = max(60.0, 2.0 * request.time_limit_s + 5.0)
+        elif timeout < request.time_limit_s:
+            raise ValueError(f"request_timeout_s={timeout} is shorter than time_limit_s={request.time_limit_s}")
         try:
-            http_status, raw = self.transport(self.url, body, headers, self.request_timeout_s)
+            http_status, raw = self.transport(self.url, body, headers, timeout)
         except OSError as exc:
             return ExecutionResult("sandbox_error", details={"error": f"{type(exc).__name__}: {exc}"})
         if http_status != 200:

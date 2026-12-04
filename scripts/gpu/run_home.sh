@@ -12,16 +12,17 @@ export TRL_EXPERIMENTAL_SILENCE=1
 echo "== 1/6 CUDA smoke test"
 python scripts/gpu/cuda_smoke_test.py --out "${OUT}/cuda_smoke.json"
 
+# 修正：範例預設不存模型，這裡明確存下最終模型，避免訓練完權重就不見
 echo "== 2/6 BF16 SFT"
-python examples/sft_tiny.py --model "${MODEL}" --bf16 --max-steps "${STEPS}" --output-dir "${OUT}/sft"
+python examples/sft_tiny.py --model "${MODEL}" --bf16 --max-steps "${STEPS}" --output-dir "${OUT}/sft" --save-model
 
 echo "== 3/6 GRPO math RLVR"
 python examples/grpo_math_tiny.py --model "${MODEL}" --bf16 --max-steps "${STEPS}" --num-generations 8 \
-  --output-dir "${OUT}/grpo"
+  --output-dir "${OUT}/grpo" --save-model
 
 echo "== 4/6 RLOO math RLVR"
 python examples/rloo_math_tiny.py --model "${MODEL}" --bf16 --max-steps "${STEPS}" --num-generations 8 \
-  --output-dir "${OUT}/rloo"
+  --output-dir "${OUT}/rloo" --save-model
 
 echo "== 5/6 FFN expert training"
 python scripts/gpu/expert_train.py --model "${MODEL}" --layers 0-3 --expert smoke --bf16 \

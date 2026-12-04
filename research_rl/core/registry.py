@@ -18,6 +18,15 @@ class RegistryError(KeyError):
     """Raised for unknown or duplicate registry entries."""
 
 
+def _same_definition(a: Any, b: Any) -> bool:
+    """Are ``a`` and ``b`` two versions of one module-level class/function (``importlib.reload``)?"""
+    # 修正：模組重新載入會產生同限定名稱的新物件，視為取代；區域函式與 lambda 限定名稱不唯一，不適用。
+    names = [(getattr(o, "__module__", None), getattr(o, "__qualname__", None)) for o in (a, b)]
+    if names[0] != names[1] or None in names[0]:
+        return False
+    return "<" not in str(names[0][1])
+
+
 class Registry(Generic[T]):
     """A name -> object mapping with decorator-based registration."""
 
@@ -38,7 +47,8 @@ class Registry(Generic[T]):
         return decorator
 
     def add(self, name: str, obj: T, *, overwrite: bool = False) -> None:
-        if name in self._entries and not overwrite and self._entries[name] is not obj:
+        old = self._entries.get(name)
+        if name in self._entries and not overwrite and old is not obj and not _same_definition(old, obj):
             raise RegistryError(f"{self.kind} {name!r} is already registered")
         self._entries[name] = obj
 

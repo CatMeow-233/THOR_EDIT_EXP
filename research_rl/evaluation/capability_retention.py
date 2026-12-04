@@ -18,6 +18,8 @@ tiny test probes measure anything about real LLM capabilities.
 from __future__ import annotations
 
 import math
+import re
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,7 +28,7 @@ import torch
 from torch import nn
 from transformers import GenerationConfig
 
-from research_rl.evaluation.metrics import exact_match, normalize_answer
+from research_rl.evaluation.metrics import _position_chunks, exact_match, normalize_answer
 
 Scorer = Callable[[str, str], float]  # (prediction, reference answer) -> score
 
@@ -39,9 +41,19 @@ def exact_match_scorer(prediction: str, answer: str) -> float:
 def prefix_match_scorer(prediction: str, answer: str) -> float:
     """1.0 if the whitespace-normalised prediction *starts with* the answer.
 
-    Useful when generation runs to ``max_new_tokens`` without emitting EOS.
+    Useful when generation runs to ``max_new_tokens`` without emitting EOS. An empty answer never scores,
+    and a number must not continue (``120``, ``12.5``, ``12,000`` and ``12/5`` do not match ``12``).
     """
-    return 1.0 if normalize_answer(prediction).startswith(normalize_answer(answer)) else 0.0
+    pred, ref = normalize_answer(prediction), normalize_answer(answer)
+    # 修正：空的參考答案對任何輸出都算對；"120" 開頭是 "12" 也被算對。
+    if not ref or not pred.startswith(ref):
+        return 0.0
+    rest = pred[len(ref) :]
+    if ref[-1].isdigit() and re.match(r"\d|[.,/]\d|[eE][-+]?\d", rest):
+        return 0.0
+    if re.search(r"\d[.,/]$", ref) and re.match(r"\d", rest):
+        return 0.0
+    return 1.0
 
 
 @dataclass(frozen=True)
@@ -210,11 +222,15 @@ def logit_kl(base_model: nn.Module, model: nn.Module, tokenizer: Any, prompts: I
             if not ids:
                 raise ValueError("cannot compute KL on an empty prompt")
             x = torch.tensor([ids], dtype=torch.long)
-            lp = torch.log_softmax(
-                base_model(input_ids=x.to(_device(base_model))).logits[0].double().cpu(), -1
-            )
-            lq = torch.log_softmax(model(input_ids=x.to(_device(model))).logits[0].double().cpu(), -1)
-            kl = float(_kl_terms(lp, lq).sum())
+            # 修正：先搬到 CPU 才轉 float64（MPS 不支援 float64），並按位置分塊以限制記憶體。
+            base_logits = base_model(input_ids=x.to(_device(base_model))).logits[0].cpu()
+            logits = model(input_ids=x.to(_device(model))).logits[0].cpu()
+            offsets = _position_chunks(len(ids), base_logits.shape[-1])
+            kl = 0.0
+            for o in offsets:
+                lp = torch.log_softmax(base_logits[o : o + offsets.step].double(), -1)
+                lq = torch.log_softmax(logits[o : o + offsets.step].double(), -1)
+                kl += float(_kl_terms(lp, lq).sum())
             per_prompt.append(kl)
             total += kl
             count += len(ids)
@@ -224,6 +240,14 @@ def logit_kl(base_model: nn.Module, model: nn.Module, tokenizer: Any, prompts: I
     if count == 0:
         raise ValueError("no prompts given")
     return KLResult(mean_kl=total / count, num_tokens=count, per_prompt_kl=tuple(per_prompt))
+
+
+SMALL_SAMPLE_SIZE = 30  # probes with fewer examples are flagged in the report
+
+
+def _same_parameters(a: nn.Module, b: nn.Module) -> bool:
+    """Same module object, or wrappers (e.g. PEFT) around exactly the same parameter objects."""
+    return a is b or {id(p) for p in a.parameters()} == {id(p) for p in b.parameters()}
 
 
 ALL_TASKS_KEY = "all"  # key of the token-weighted aggregate in RetentionSuite.logit_kl()
@@ -282,7 +306,18 @@ class RetentionSuite:
         with_kl: bool = True,
         drop_tolerance: float = 0.0,
     ) -> RetentionReport:
-        """Evaluate all models and build a :class:`RetentionReport`."""
+        """Evaluate all models and build a :class:`RetentionReport`.
+
+        Warns (and stores the text in ``report.warnings``) when a compared model is the base model itself.
+        """
+        # 修正：基準與訓練後是同一個物件時，KL 必為 0、保留率必為 1，比較沒有意義。
+        notes = [
+            f"base_model and {label} are the same object / share all parameters: the comparison is vacuous"
+            for label, other in (("trained_model", trained_model), ("recovered_model", recovered_model))
+            if other is not None and _same_parameters(base_model, other)
+        ]
+        for note in notes:
+            warnings.warn(note, UserWarning, stacklevel=2)
         base = self.evaluate(base_model, tokenizer).scores
         trained = self.evaluate(trained_model, tokenizer).scores
         recovered = self.evaluate(recovered_model, tokenizer).scores if recovered_model is not None else None
@@ -299,6 +334,8 @@ class RetentionSuite:
             drop_tolerance=drop_tolerance,
             kl_after_training=kl_t,
             kl_after_recovery=kl_r,
+            num_examples={t.name: len(t.examples) for t in self.tasks},
+            warnings=notes,
         )
 
 
@@ -381,6 +418,8 @@ class RetentionReport:
     drop_tolerance: float = 0.0
     kl_after_training: dict[str, float] | None = None
     kl_after_recovery: dict[str, float] | None = None
+    num_examples: dict[str, int] | None = None  # probe size per capability (None: unknown)
+    warnings: tuple[str, ...] = ()
 
     @classmethod
     def from_scores(
@@ -392,8 +431,18 @@ class RetentionReport:
         drop_tolerance: float = 0.0,
         kl_after_training: Mapping[str, float] | None = None,
         kl_after_recovery: Mapping[str, float] | None = None,
+        num_examples: Mapping[str, int] | None = None,
+        warnings: Sequence[str] = (),
     ) -> RetentionReport:
         keys = set(base)
+        # 修正：題數很少時一題之差就會被標成退化，在報告裡標明樣本數。
+        small = {n: k for n, k in (num_examples or {}).items() if k < SMALL_SAMPLE_SIZE}
+        notes = [*warnings]
+        if small:
+            notes.append(
+                f"small probe sets (fewer than {SMALL_SAMPLE_SIZE} examples), score changes may be noise: "
+                + ", ".join(f"{n}: n={k}" for n, k in small.items())
+            )
         stages = [("after_training", after_training)]
         if after_recovery is not None:
             stages.append(("after_recovery", after_recovery))
@@ -415,6 +464,8 @@ class RetentionReport:
             drop_tolerance=drop_tolerance,
             kl_after_training=dict(kl_after_training) if kl_after_training is not None else None,
             kl_after_recovery=dict(kl_after_recovery) if kl_after_recovery is not None else None,
+            num_examples=dict(num_examples) if num_examples is not None else None,
+            warnings=tuple(notes),
         )
 
     def summary(self) -> dict[str, Any]:
@@ -441,6 +492,8 @@ class RetentionReport:
             "summary": self.summary(),
             "kl_after_training": self.kl_after_training,
             "kl_after_recovery": self.kl_after_recovery,
+            "num_examples": self.num_examples,
+            "warnings": list(self.warnings),
         }
 
     def log_to(self, recorder: Any, name: str = "capability_retention", step: int | None = None) -> None:

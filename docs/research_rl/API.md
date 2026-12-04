@@ -7,15 +7,26 @@ See [README.md](README.md) for concepts and [DEPLOY_GPU.md](DEPLOY_GPU.md) for G
 
 Checkpoint contents and ResearchRL-specific resume state.
 
+- **class `CheckpointError`** — A checkpoint must not be resumed (or a directory not be reused) without an explicit opt-in.
 - **class `StatefulComponent`**
   - `load_state_dict(self, state: 'Mapping[str, Any]') -> 'None'`
   - `state_dict(self) -> 'dict[str, Any]'`
+- `archive_checkpoints(output_dir: 'str | Path', run_id: 'str') -> 'Path | None'` — Move checkpoints not written by ``run_id`` to ``output_dir/superseded-<n>/`` (nothing is deleted).
+- `atomic_write_text(path: 'str | Path', text: 'str') -> 'Path'` — Write via a temporary file + ``os.replace``: readers see the old or the new file, never half.
 - `checkpoint_inventory(checkpoint_dir: 'str | Path') -> 'dict[str, bool]'` — Which resume-relevant artefacts exist in a checkpoint directory.
+- `checkpoint_run_id(checkpoint_dir: 'str | Path') -> 'str | None'` — ``run_id`` of the run that wrote the checkpoint (``None``: old format, no or unreadable state).
+- `config_diff(saved: 'Mapping[str, Any]', current: 'Mapping[str, Any]') -> 'dict[str, list[Any]]'` — ``{"dotted.key": [saved, current]}`` of the training-relevant differences of two config dicts.
+- `find_resumable_checkpoint(output_dir: 'str | Path', *, allow_legacy: 'bool' = False, allow_incomplete: 'bool' = False) -> 'str'` — Newest checkpoint of the run that owns ``output_dir`` (what ``resume_from_checkpoint=True`` uses).
 - `latest_checkpoint(output_dir: 'str | Path') -> 'str | None'`
-- `load_components(checkpoint_dir: 'str | Path', components: 'Mapping[str, StatefulComponent]') -> 'list[str]'` — Restore registered components; returns the names that were restored.
+- `list_checkpoints(output_dir: 'str | Path') -> 'list[Path]'` — ``checkpoint-<step>`` directories in ``output_dir``, by increasing step.
+- `load_components(checkpoint_dir: 'str | Path', components: 'Mapping[str, StatefulComponent]', *, strict: 'bool' = False) -> 'list[str]'` — Restore registered components; returns the names that were restored.
 - `load_research_state(checkpoint_dir: 'str | Path') -> 'dict[str, Any]'`
+- `missing_for_resume(checkpoint_dir: 'str | Path', *, needs_components: 'bool', needs_research_state: 'bool' = True, process_index: 'int' = 0, world_size: 'int' = 1) -> 'list[str]'` — What an exact resume needs and ``checkpoint_dir`` lacks, as readable file names.
+- `read_run_marker(output_dir: 'str | Path') -> 'str | None'` — ``run_id`` of the run that owns ``output_dir`` (``None`` if there is no readable marker).
+- `refuse_foreign_checkpoints(output_dir: 'str | Path', run_id: 'str') -> 'None'` — Raise if ``output_dir`` already holds checkpoints that ``run_id`` did not write.
 - `save_components(checkpoint_dir: 'str | Path', components: 'Mapping[str, StatefulComponent]') -> 'Path | None'`
 - `save_research_state(checkpoint_dir: 'str | Path', state: 'Mapping[str, Any]') -> 'Path'`
+- `write_run_marker(output_dir: 'str | Path', run_id: 'str', config_sha256: 'str | None') -> 'Path'`
 
 ## `research_rl.core.config`
 
@@ -30,9 +41,11 @@ Versioned experiment configuration.
   - `run_dir`
   - `save(self, path: 'str | Path') -> 'Path'`
   - `to_dict(self) -> 'dict[str, Any]'`
+  - `validate(self) -> 'None'` — Check the values; also called when a run is built (configs may be edited after loading).
 - **class `ModelSpec`** — Where the policy weights come from.
 - **class `OptimSpec`** — ResearchRL optimizer-extension settings (see :mod:`research_rl.optim`).
 - **class `TrainerSpec`** — Which registered trainer adapter to use and the raw TRL config arguments.
+- `numeric_string_error(key: 'str', value: 'str') -> 'ConfigError'`
 
 ## `research_rl.core.experiment`
 
@@ -41,6 +54,9 @@ Unified experiment records.
 - **class `ExperimentRecorder`** — Collects identity, metrics, checkpoints and evaluations for one run.
   - `add_checkpoint(self, path: 'str | Path', step: 'int') -> 'None'`
   - `add_evaluation(self, name: 'str', results: 'Mapping[str, Any]', step: 'int | None' = None) -> 'None'`
+  - `begin(self, *, keep_previous: 'bool' = True) -> 'None'` — Start writing (no-op if already started): fresh metrics file, config and record.
+  - `deferred` — ``True`` while nothing has been written because the directory holds an earlier run's files.
+  - `fail(self, exc: 'BaseException') -> 'None'` — Finalize as ``failed`` with a short error summary.
   - `finalize(self, status: 'str' = 'completed') -> 'dict[str, Any]'`
   - `history(self, key: 'str') -> 'list[float]'`
   - `load(run_dir: 'str | Path') -> 'dict[str, Any]'`
@@ -49,8 +65,10 @@ Unified experiment records.
   - `resume_from(self, global_step: 'int') -> 'None'` — Continue the record of an interrupted run from checkpoint ``global_step``.
   - `set_dataset(self, dataset: 'Any', name: 'str | None' = None) -> 'None'`
   - `set_extra(self, key: 'str', value: 'Any') -> 'None'` — Store an algorithm-specific top-level field (e.g. reference/teacher model identity).
-  - `set_model(self, model: 'Any', revision: 'str | None' = None, hash_weights: 'bool | None' = None) -> 'None'`
+  - `set_model(self, model: 'Any', revision: 'Any' = Ellipsis, hash_weights: 'bool | None' = None) -> 'None'`
   - `set_steps(self, *, nominal: 'int', applied: 'int', skipped: 'int', global_step: 'int') -> 'None'`
+- `config_dict(config: 'ExperimentConfig') -> 'dict[str, Any]'` — The config as plain JSON data (what is hashed, stored in checkpoints and compared on resume).
+- `config_sha256(config: 'ExperimentConfig') -> 'str'`
 - `dataset_identity(dataset: 'Any', name: 'str | None' = None, max_rows_for_hash: 'int' = 200000) -> 'dict[str, Any]'` — Stable identity of a dataset: row count, column names and a content hash.
 - `environment_info() -> 'dict[str, Any]'`
 - `model_identity(model: 'Any', revision: 'str | None' = None, hash_weights: 'bool | None' = None) -> 'dict[str, Any]'` — Model revision info: HF commit hash if known, and (for small models) a weights hash.
@@ -78,7 +96,7 @@ Capability retention: does RL(VR) training degrade other capabilities, and does 
   - `prompts`
   - `scorer(prediction: 'str', answer: 'str') -> 'float'` — 1.0 if the whitespace-normalised prediction equals the answer, else 0.0.
 - **class `RetentionReport`** — Comparison ``base -> after_training -> after_recovery`` over all capabilities.
-  - `from_scores(cls, base: 'Mapping[str, float]', after_training: 'Mapping[str, float]', after_recovery: 'Mapping[str, float] | None' = None, *, drop_tolerance: 'float' = 0.0, kl_after_training: 'Mapping[str, float] | None' = None, kl_after_recovery: 'Mapping[str, float] | None' = None) -> 'RetentionReport'`
+  - `from_scores(cls, base: 'Mapping[str, float]', after_training: 'Mapping[str, float]', after_recovery: 'Mapping[str, float] | None' = None, *, drop_tolerance: 'float' = 0.0, kl_after_training: 'Mapping[str, float] | None' = None, kl_after_recovery: 'Mapping[str, float] | None' = None, num_examples: 'Mapping[str, int] | None' = None, warnings: 'Sequence[str]' = ()) -> 'RetentionReport'`
   - `log_to(self, recorder: 'Any', name: 'str' = 'capability_retention', step: 'int | None' = None) -> 'None'` — Append this report to an :class:`~research_rl.core.experiment.ExperimentRecorder`.
   - `summary(self) -> 'dict[str, Any]'` — Unweighted means over capabilities; ratio means use only capabilities where defined.
   - `to_dict(self) -> 'dict[str, Any]'`
@@ -107,6 +125,22 @@ Evaluation metrics: exact match, unbiased pass@k, bootstrap confidence intervals
 - `normalize_answer(text: 'str', *, case_sensitive: 'bool' = True) -> 'str'` — Strip surrounding whitespace and collapse internal whitespace runs to one space.
 - `pass_at_k(n: 'int', c: 'int', k: 'int') -> 'float'` — Unbiased pass@k estimator (Chen et al., 2021): ``1 - C(n-c, k) / C(n, k)``.
 - `sequence_nll(model: 'nn.Module', tokenizer: 'Any', pairs: 'Sequence[tuple[str, str]]', *, completion_only: 'bool' = True, batch_size: 'int' = 8, add_bos: 'bool' = False) -> 'NLLResult'` — Summed / mean NLL of ``(prompt, completion)`` pairs under a causal LM.
+
+## `research_rl.models.efficient_ffn`
+
+Fused SwiGLU projections and cosine-margin expert routing for PyTorch FFNs.
+
+- **class `CrestMarginExpertRouter`** — Select a replacement expert per token, falling back to the frozen base.
+  - `forward(self, x: 'Tensor') -> 'Tensor'`
+  - `route(self, x: 'Tensor') -> 'Tensor'`
+  - `train(self, mode: 'bool' = True) -> 'CrestMarginExpertRouter'`
+- **class `FusedSwiGLUMLP`** — Run one gate/up linear operation, with gate rows stored before up rows.
+  - `forward(self, x: 'Tensor') -> 'Tensor'`
+  - `from_mlp(cls, mlp: 'nn.Module', *, enable_compile: 'bool' = False, linear_backend: 'LinearBackend | None' = None) -> 'FusedSwiGLUMLP'` — Copy a SwiGLU module with ``gate_proj``, ``up_proj`` and ``down_proj`` attributes.
+  - `from_projections(cls, gate_proj: 'nn.Linear', up_proj: 'nn.Linear', down_proj: 'nn.Linear', *, act_fn: 'object | None' = None, enable_compile: 'bool' = False, linear_backend: 'LinearBackend | None' = None) -> 'FusedSwiGLUMLP'` — Copy the projections without sharing parameter storage with the source.
+  - `to_unfused(self, template: 'nn.Module | None' = None) -> 'nn.Module'` — Return fresh split projections, optionally in a copy of the supplied module type.
+- `backbone_snapshot(module: 'nn.Module') -> 'dict[str, str]'` — Hash the names, shapes, dtypes and exact logical bytes of parameters and buffers.
+- `check_backbone_unchanged(module: 'nn.Module', snapshot: 'dict[str, str]') -> 'bool'` — Compare exact bytes, including signed zero and single-bit changes.
 
 ## `research_rl.models.expert_manager`
 
@@ -205,7 +239,7 @@ Channel-level parameter operations on SwiGLU FFNs (selective fine-tuning, diffin
 - `freeze_mask(model: 'nn.Module', selection: 'ChannelSelection', *, expert: 'str | None' = None) -> 'ParameterMask'` — Selected channels frozen; everything else in the affected FFNs may change.
 - `ranked_channels(diff: 'Mapping[int, ChannelDiff]', metric: 'Metric' = 'l2') -> 'list[tuple[int, int, float]]'` — All ``(layer, channel, score)`` sorted by score descending, ties by (layer, channel).
 - `rollback_channels(model: 'nn.Module', reference: 'ChannelState', selection: 'ChannelSelection | None' = None, *, allow_cast: 'bool' = False, expert: 'str | None' = None, allow_path_mismatch: 'bool' = False) -> 'RollbackReport'` — Restore ONLY the selected channels' slices (gate row, up row, down col, biases) to ``reference``.
-- `setup_channel_training(model: 'nn.Module', selection: 'ChannelSelection', *, freeze_rest: 'bool' = True, disable_grad_outside: 'bool' = False, gradient_masks: 'bool' = True, expert: 'str | None' = None) -> 'ChannelTrainingHandle'` — Prepare ``model`` so that only the selected channel slices (of ``expert``) can change.
+- `setup_channel_training(model: 'nn.Module', selection: 'ChannelSelection', *, freeze_rest: 'bool' = True, disable_grad_outside: 'bool' = False, gradient_masks: 'bool' = True, expert: 'str | None' = None, enforcement: "Literal['warn', 'error', 'off']" = 'warn') -> 'ChannelTrainingHandle'` — Prepare ``model`` so that only the selected channel slices (of ``expert``) can change.
 - `top_changed_channels(diff: 'Mapping[int, ChannelDiff]', k: 'int', *, metric: 'Metric' = 'l2', per_layer: 'bool' = False, min_score: 'float | None' = None) -> 'ChannelSelection'` — The ``k`` most-changed channels (globally or per layer); ``min_score`` drops scores <= it.
 - `verify_modification_scope(before: 'Mapping[str, torch.Tensor]', after: 'Mapping[str, torch.Tensor] | nn.Module', allowed: 'ParameterMask | ChannelSelection', model: 'nn.Module', *, unlisted: "Literal['frozen', 'free']" = 'frozen', strict: 'bool' = False, expert: 'str | None' = None) -> 'ScopeReport'` — Report every element of ``before`` that differs in ``after`` outside ``allowed``.
 
@@ -220,10 +254,12 @@ Model introspection shared by all parameter-level tools.
   - `intermediate_size`
   - `param_names(self) -> 'dict[str, str]'` — Fully-qualified weight names, keyed by projection name.
   - `up`
+- `check_no_fused_ffn(model: 'nn.Module') -> 'None'` — Raise if ``model`` holds fused FFNs: their keys are not HF keys, so a reload re-initialises the FFN.
 - `count_parameters(model: 'nn.Module', trainable_only: 'bool' = False) -> 'int'`
 - `find_swiglu_ffns(model: 'nn.Module', layers: 'Iterable[int] | None' = None, *, expert: 'str | None' = None) -> 'list[SwiGLURef]'` — Locate the SwiGLU FFN (``layer.mlp``) of each decoder layer.
 - `fingerprint(tensors: 'dict[str, torch.Tensor] | nn.Module', names: 'Iterable[str] | None' = None) -> 'str'` — SHA-256 over names, shapes, dtypes and raw bytes. Bit-exact identity check.
 - `get_decoder_layers(model: 'nn.Module') -> 'tuple[str, nn.ModuleList]'` — Return ``(path, layers)`` for the decoder block list of an HF causal LM.
+- `is_fused_swiglu(module: 'object') -> 'bool'` — Duck-typed :class:`research_rl.models.efficient_ffn.FusedSwiGLUMLP` check (no import).
 - `is_swiglu(module: 'nn.Module') -> 'bool'`
 - `snapshot(model: 'nn.Module', names: 'Iterable[str] | None' = None) -> 'dict[str, torch.Tensor]'` — Detached CPU copy of parameters (and only parameters) for exact comparisons.
 
@@ -277,6 +313,7 @@ Backward-time gradient hooks.
   - `add_param_group(self, param_group: 'dict[str, Any]') -> 'None'`
   - `add_rule(self, rule: 'UpdateRule') -> 'None'`
   - `has_master(self, param: 'torch.Tensor') -> 'bool'` — True if ``param`` is backed by an fp32 master copy.
+  - `known_parameters(self) -> 'list[tuple[str, torch.nn.Parameter]]'` — Every named parameter the optimizer was given, including those it does not optimise.
   - `load_state_dict(self, state_dict: 'dict[str, Any]') -> 'None'`
   - `master_of(self, param: 'torch.Tensor') -> 'torch.Tensor | None'` — The fp32 master of ``param`` (the live tensor, do not modify), or ``None``.
   - `named_parameters(self) -> 'list[tuple[str, torch.nn.Parameter]]'`
@@ -289,6 +326,7 @@ Backward-time gradient hooks.
   - `state_dict(self) -> 'dict[str, Any]'`
   - `step(self, closure: 'Callable[[], float] | None' = None) -> 'Any'`
   - `zero_grad(self, set_to_none: 'bool' = True) -> 'None'`
+- `rules_enforced_now() -> 'list[UpdateRule]'` — Rules of every HookedOptimizer whose inner ``step()`` is running in this thread.
 - `unwrap_hooked(optimizer: 'Any') -> 'HookedOptimizer | None'` — Find a HookedOptimizer inside accelerate/deepspeed wrappers (or return None).
 
 ## `research_rl.optim.parameter_prior`
@@ -370,6 +408,7 @@ The update-rule contract of :class:`~research_rl.optim.optimizer_wrapper.HookedO
 - **class `MaskRule`** — Hard element-wise mask: masked-out elements are bit-identical before and after every step.
   - `load_state_dict(self, state: 'Mapping[str, Any]') -> 'None'`
   - `mask_digest(self) -> 'str'`
+  - `on_attach(self, optimizer: 'Any') -> 'None'` — Refuse masks whose names the optimizer was never told about (they would silently do nothing).
   - `post_grad(self, ctx: 'StepContext', named_params: 'list[tuple[str, torch.nn.Parameter]]') -> 'None'`
   - `pre_write(self, ctx: 'StepContext', name: 'str', param: 'torch.nn.Parameter', old: 'torch.Tensor', new: 'torch.Tensor') -> 'torch.Tensor | None'`
   - `state_dict(self) -> 'dict[str, Any]'`
@@ -430,13 +469,16 @@ Verifier contract for verifiable rewards (RLVR) and the adapter to TRL reward fu
   - `make_result(self, status: 'Status', parsed: 'str | None' = None, reference: 'str | None' = None, details: 'dict[str, Any] | None' = None) -> 'VerificationResult'`
   - `verify(self, completion: 'str | None', reference: 'Any', **meta: 'Any') -> 'VerificationResult'`
 - **class `FatalVerifierError`** — An error that must abort reward computation instead of being scored as ``status="error"``.
+- **class `MissingTruncationSignalError`** — Strict mode: no way to tell finished completions from length-truncated ones.
 - **class `RewardScheme`** — Reward assigned to each verification status (defaults: binary 1/0 RLVR reward).
   - `reward_for(self, status: 'Status') -> 'float'`
 - **class `TRLRewardFunction`** — Picklable TRL reward callable built by :func:`as_trl_reward_func` (``__name__`` drives TRL logging).
 - **class `VerificationResult`** — Outcome of verifying one completion.
 - **class `Verifier`** — Anything with ``verify(completion, reference, **meta) -> VerificationResult``.
   - `verify(self, completion: 'str | None', reference: 'Any', **meta: 'Any') -> 'VerificationResult'`
-- `as_trl_reward_func(verifier: 'Verifier', answer_key: 'str' = 'answer', name: 'str | None' = None, *, eos_token_ids: 'Sequence[int] | None' = None, truncated_key: 'str | None' = None, none_on_error: 'bool' = False, log_status_metrics: 'bool' = True, max_error_frac: 'float | None' = None) -> 'TRLRewardFunction'` — Wrap ``verifier`` as a TRL ``reward_funcs`` entry.
+- **class `VerifierOutageError`** — Too many completions of one batch could not be graded at all (sandbox down, verifier crashing).
+- `as_trl_reward_func(verifier: 'Verifier', answer_key: 'str' = 'answer', name: 'str | None' = None, *, eos_token_ids: 'Sequence[int] | None' = None, truncated_key: 'str | None' = None, none_on_error: 'bool' = False, log_status_metrics: 'bool' = True, max_error_frac: 'float | None' = None, max_outage_frac: 'float | None' = 0.5, require_truncation_signal: 'bool' = False) -> 'TRLRewardFunction'` — Wrap ``verifier`` as a TRL ``reward_funcs`` entry.
+- `collect_eos_token_ids(tokenizer: 'Any', generation_config: 'Any' = None) -> 'list[int]'` — EOS ids for ``eos_token_ids=``: the tokenizer's EOS plus ``generation_config.eos_token_id`` (as TRL uses).
 - `completion_to_text(completion: 'Any') -> 'str | None'` — Text of a TRL completion.
 
 ## `research_rl.rollout.agent_env`
@@ -456,6 +498,7 @@ Agent–environment contract compatible with TRL ``GRPOTrainer(environment_facto
   - `total_reward(self) -> 'float'`
   - `turn_credit(self, gamma: 'float' = 1.0, baseline: 'float | Sequence[float] | torch.Tensor' = 0.0) -> 'torch.Tensor'` — Per-turn credit G_t − b_t (``baseline`` scalar or per turn).
 - **class `ResearchEnvironment`** — Base for TRL ``environment_factory`` environments.
+  - `done` — Has the episode ended (:meth:`_end_episode`)? No further turn can be recorded until ``reset``.
   - `episode`
   - `get_reward(self) -> 'float'` — Total episode reward (per-turn rewards + terminal reward); called once per rollout by TRL.
   - `num_resets`
@@ -530,7 +573,7 @@ Adaptive-compute contract for looped / recurrent-depth models (AIC, Best-of-Dept
   - `halt(self, depth: 'int', previous: 'torch.Tensor', current: 'torch.Tensor') -> 'torch.Tensor'`
   - `load_state_dict(self, state: 'Mapping[str, Any]') -> 'None'`
   - `state_dict(self) -> 'dict[str, Any]'`
-- `best_of_depth(outputs_per_depth: 'torch.Tensor | Sequence[torch.Tensor]', scorer: 'Callable[[torch.Tensor], torch.Tensor]', *, ledger: 'ComputeLedger | None' = None, cost_per_iteration: 'float | Sequence[float] | torch.Tensor' = 1.0, call_id: 'str | None' = None, sample_ids: 'Sequence[Hashable] | None' = None, iterations_computed: 'torch.Tensor | Sequence[int] | None' = None) -> 'BestOfDepthResult'` — Pick, per sample, the depth whose output scores highest (ties → earliest depth).
+- `best_of_depth(outputs_per_depth: 'torch.Tensor | Sequence[torch.Tensor]', scorer: 'Callable[[torch.Tensor], torch.Tensor]', *, ledger: 'ComputeLedger | None' = None, cost_per_iteration: 'float | Sequence[float] | torch.Tensor' = 1.0, call_id: 'str | None' = None, sample_ids: 'Sequence[Hashable] | None' = None, iterations_computed: 'torch.Tensor | Sequence[int] | None' = None, all_nan: 'str' = 'error') -> 'BestOfDepthResult'` — Pick, per sample, the depth whose output scores highest (ties → earliest depth).
 - `collect_depth_outputs(block: 'Callable[[torch.Tensor], torch.Tensor]', h0: 'torch.Tensor', max_depth: 'int') -> 'torch.Tensor'` — ``[D, B, ...]`` stack of h_1..h_D (all rows run the full ``max_depth``).
 - `run_looped(block: 'Callable[[torch.Tensor], torch.Tensor]', h0: 'torch.Tensor', controller: 'ComputeController', max_depth: 'int', *, ledger: 'ComputeLedger | None' = None, cost_per_iteration: 'float | Sequence[float] | torch.Tensor' = 1.0, call_id: 'str | None' = None, sample_ids: 'Sequence[Hashable] | None' = None) -> 'LoopResult'` — Apply the weight-shared ``block`` repeatedly with per-sample halting (see module docstring).
 
@@ -572,25 +615,30 @@ Glue between ResearchRL and TRL trainers.
 
 - **class `ResearchCallback`** — Feeds the experiment recorder and writes ResearchRL extras into each checkpoint.
   - `bind(self, trainer: 'Any') -> 'None'`
+  - `note_saved_model(self, path: 'str') -> 'None'` — A model was saved explicitly (``trainer.save_model``).
+  - `on_failure(self, state: 'Any', exc: 'BaseException') -> 'None'` — Mark the record ``failed``; an earlier run's files stay untouched if training never began.
   - `on_log(self, args: 'Any', state: 'Any', control: 'Any', logs: 'dict[str, Any] | None' = None, **kw: 'Any') -> 'None'`
   - `on_save(self, args: 'Any', state: 'Any', control: 'Any', **kw: 'Any') -> 'None'`
   - `on_train_begin(self, args: 'Any', state: 'Any', control: 'Any', **kw: 'Any') -> 'None'`
   - `on_train_end(self, args: 'Any', state: 'Any', control: 'Any', **kw: 'Any') -> 'None'`
 - **class `ResearchRun`** — A configured run: the TRL trainer plus its recorder.
   - `hooked_optimizer`
-  - `train(self, resume_from_checkpoint: 'str | bool | None' = None) -> 'dict[str, Any]'`
+  - `train(self, resume_from_checkpoint: 'str | os.PathLike[str] | bool | None' = None, *, overwrite: 'bool' = False, allow_incomplete_checkpoint: 'bool' = False, allow_config_change: 'bool' = False, allow_legacy_checkpoint: 'bool' = False) -> 'dict[str, Any]'` — Train (or resume); the options are those of :meth:`ResearchTrainerMixin.train`.
 - **class `ResearchTrainerMixin`** — Mix *before* a TRL trainer class: ``class X(ResearchTrainerMixin, GRPOTrainer)``.
   - `create_optimizer(self, model: 'Any' = None) -> 'Any'`
   - `hooked_optimizer`
-  - `train(self, resume_from_checkpoint: 'str | bool | None' = None, **kwargs: 'Any') -> 'Any'`
+  - `save_model(self, output_dir: 'str | None' = None, _internal_call: 'bool' = False) -> 'None'`
+  - `train(self, resume_from_checkpoint: 'str | os.PathLike[str] | bool | None' = None, *, overwrite: 'bool' = False, allow_incomplete_checkpoint: 'bool' = False, allow_config_change: 'bool' = False, allow_legacy_checkpoint: 'bool' = False, **kwargs: 'Any') -> 'Any'` — TRL's ``train`` with resume checks.
 - **class `TrainerAdapter`** — Base adapter. Subclasses set the class variables and may override ``trainer_kwargs``.
-  - `build(self, exp: 'ExperimentConfig', *, train_dataset: 'Any', model: 'PreTrainedModel | str | None' = None, processing_class: 'Any' = None, eval_dataset: 'Any' = None, update_rules: 'Sequence[UpdateRule]' = (), components: 'Mapping[str, StatefulComponent] | None' = None, callbacks: 'Sequence[TrainerCallback]' = (), record: 'bool' = True, **algo_kwargs: 'Any') -> 'ResearchRun'`
+  - `build(self, exp: 'ExperimentConfig', *, train_dataset: 'Any', model: 'PreTrainedModel | str | None' = None, processing_class: 'Any' = None, eval_dataset: 'Any' = None, update_rules: 'Sequence[UpdateRule]' = (), components: 'Mapping[str, StatefulComponent] | None' = None, callbacks: 'Sequence[TrainerCallback]' = (), record: 'bool' = True, model_spec: 'ModelSpec | None' = None, **algo_kwargs: 'Any') -> 'ResearchRun'`
   - `build_trl_config(self, exp: 'ExperimentConfig') -> 'Any'`
   - `trainer_class(self) -> 'type'`
   - `trainer_kwargs(self, exp: 'ExperimentConfig', **algo_kwargs: 'Any') -> 'dict[str, Any]'` — Algorithm-specific keyword arguments for the TRL trainer constructor.
+- `check_arg_types(config_cls: 'type', args: 'Mapping[str, Any]') -> 'None'` — Reject strings for purely numeric / boolean fields of a TRL config class (``ConfigError``).
 - `load_causal_lm(spec: 'ModelSpec') -> 'PreTrainedModel'`
 - `load_tokenizer(spec: 'ModelSpec') -> 'Any'`
 - `precision_info(model: 'torch.nn.Module', optim: 'OptimSpec') -> 'dict[str, Any]'` — ``{"param_dtypes": {dtype: #trainable tensors}, "master_weights", "write_rounding"}`` for the record.
+- `reject_data_parallel(n_gpu: 'int', model: 'Any' = None) -> 'None'` — Refuse HF's implicit ``nn.DataParallel`` (several visible GPUs, no distributed launcher).
 - `research_trainer_class(trl_cls: 'type') -> 'type'` — Return ``ResearchTrainerMixin`` combined with ``trl_cls`` (cached).
 - `resolve_dtype(name: 'str') -> 'torch.dtype | str'`
 
@@ -666,6 +714,7 @@ Shared machinery of the RL adapters (GRPO, RLOO).
   - `trainer_kwargs(self, exp: 'ExperimentConfig', **algo_kwargs: 'Any') -> 'dict[str, Any]'`
 - **class `RolloutRecordCallback`** — Copies the trajectory-buffer counters into ``record.json`` under ``"rollout"``.
   - `on_step_end(self, args: 'Any', state: 'Any', control: 'Any', **kwargs: 'Any') -> 'None'`
+  - `record_counters(self) -> 'None'`
 - **class `ShapedAdvantages`** — Result of an :class:`AdvantageShaper`.
 - `eos_cut_length(ids: 'Sequence[int]', eos_token_ids: 'Sequence[int]', pad_token_id: 'int | None') -> 'int'` — Length of ``ids`` after cutting at the first EOS (kept) or stripping trailing pad tokens.
 - `eos_truncating_rollout(rollout_func: 'RolloutFunc', eos_token_ids: 'Sequence[int] | None' = None, pad_token_id: 'int | None' = None) -> 'RolloutFunc'` — Wrap a GRPO ``rollout_func`` so each completion ends at its first EOS (see module docstring).

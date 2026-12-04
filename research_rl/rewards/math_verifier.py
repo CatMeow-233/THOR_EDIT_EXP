@@ -35,6 +35,11 @@ length-bounded string; nothing is ``eval``-ed, no sympy, no signal-based timeout
    keeps only its first word, and units written as words are dropped. The rest of the line is trailing
    text. A ``####`` reference is reduced with the same rule.
 
+   ``"answer_phrase"`` additionally (a) skips leading adverbs (``clearly 12`` / ``approximately 12`` ->
+   ``12``) and (b) keeps *all* candidates of a multi-candidate answer (``12 or 13``, ``12, 13``), so it
+   never equals one of them unless all candidates have the same value. The answer must be on the same line
+   as the phrase (``Answer:`` followed by a newline is a ``format_error``).
+
    Nothing found -> ``no_answer``.
 4. **Trailing text** - default: reasoning text before/after the answer is allowed (for every extractor).
    ``strict_trailing=True`` rejects any non-whitespace after the answer span except closing math
@@ -86,6 +91,16 @@ _FRAC_RE = re.compile(r"\\frac\{([^{}]*)\}\{([^{}]*)\}")
 _DECIMAL_RE = re.compile(r"([-+]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([-+]?[0-9]{1,9}))?")
 _THOUSANDS_RE = re.compile(r"-?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
 _WS_RE = re.compile(r"\s+")
+_THIN_RE = re.compile(r"\\[,;: ]|~")
+# 修正：帶分數 "1 1/2" 的空白要保留，否則會被併成 11/2（其他數字間的空白照舊合併）。
+_MIXED_RE = re.compile(r"([-+]?[0-9]+)\s+([0-9]+)\s*/\s*([0-9]+)\.?")
+# 修正：答案片語的候選偵測與開頭副詞（"12 or 13" 不可算 12；"clearly 12" 要抽出 12）。
+_LEAD_ADVERBS = frozenset(
+    "clearly approximately about around roughly exactly simply just obviously definitely probably likely "
+    "possibly maybe perhaps therefore thus hence indeed actually precisely certainly surely evidently".split()
+)
+_COPULAS = frozenset("is are was were isn't aren't would could can cannot".split())
+_CANDIDATE_RE = re.compile(r"[-+]?\$?[-+]?(?:[0-9]+(?:[.,][0-9]+)*|\.[0-9]+)(?:/[0-9]+)?(?:\\?%)?")
 _UNICODE_MINUS = ("\u2212", "\ufe63", "\uff0d")
 _TIMES_TEN = ("\\times10^", "\\cdot10^", "×10^", "*10^")
 _DEGREE_MARKERS = ("^{\\circ}", "^\\circ", "\\degree", "°")
@@ -107,6 +122,10 @@ def normalize_answer(answer: str, *, strip_percent: bool = True, strip_degrees: 
     minus signs -> ``-``, ``\\text{x}`` (and ``\\mathrm``, ``\\textbf``, ...) -> ``x``, ``{,}`` -> ``,`` and
     ``1,234,567`` -> ``1234567`` (only when the whole answer is such a number); optionally drops degree
     (``^\\circ``, ``°``) and percent (``\\%``, ``%``) markers.
+
+    Whitespace between digits is merged (``1 000`` -> ``1000``, ``4 2`` -> ``42``), with two exceptions:
+    ``1 1/2`` keeps its space (it is not ``11/2`` and not read as a number), and ``1, 234`` (space next to
+    the comma) is a list, not ``1234``.
     """
     s = answer.strip().replace("\\$", "")  # escaped dollar = currency sign, not a math delimiter
     for _ in range(4):  # nested delimiters such as "$\(5\)$"; bounded, each pass shrinks or stops
@@ -121,8 +140,8 @@ def normalize_answer(answer: str, *, strip_percent: bool = True, strip_degrees: 
         s = s.replace(minus, "-")
     s = _LEFT_RIGHT_RE.sub("", s)
     s = s.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac").replace("\\displaystyle", "")
-    for spacing in ("\\!", "\\,", "\\;", "\\:", "\\ ", "~"):
-        s = s.replace(spacing, "")
+    s = s.replace("\\!", "")
+    s = _THIN_RE.sub(" ", s)
     s = s.replace("{,}", ",")
     for _ in range(len(s)):  # strip text wrappers innermost-first until stable
         new = _TEXT_CMD_RE.sub(r"\1", s)
@@ -135,13 +154,19 @@ def normalize_answer(answer: str, *, strip_percent: bool = True, strip_degrees: 
     if strip_percent:
         s = s.replace("\\%", "").replace("%", "")
     s = s.replace("$", "")
-    s = _WS_RE.sub("", s)
+    compact = s.strip()
+    s = _WS_RE.sub("", compact)
+    mixed = _MIXED_RE.fullmatch(compact)
+    if mixed is not None:
+        s = f"{mixed.group(1)} {mixed.group(2)}/{mixed.group(3)}"
     s = _FRAC_SHORT_RE.sub(r"\\frac{\1}{\2}", s)
     if s.startswith("+"):
         s = s[1:]
     s = s.rstrip(".")
     if _THOUSANDS_RE.fullmatch(s):
-        s = s.replace(",", "")
+        # 修正：只有逗號旁沒有空白的 "1,234" 才是千分位；"1, 234" 是兩個數字，保留成清單。
+        spaced = re.search(r",\s|\s,", compact) is not None
+        s = s.replace(",", ", " if spaced else "")
     return s
 
 
@@ -274,6 +299,80 @@ def _find_closing(text: str, start: int, close: str, stop: int) -> int:
 
 def _is_word(token: str) -> bool:
     return _WORD_RE.fullmatch(token.strip(_WORD_STRIP)) is not None
+
+
+def _phrase_answer(text: str, start: int, max_chars: int) -> tuple[str, int]:
+    """:func:`_line_answer` plus the ``answer_phrase`` rules (module docstring, step 3)."""
+    line_end = text.find("\n", start)
+    line_end = len(text) if line_end < 0 else line_end
+    # 修正：跳過開頭的副詞（後面還有內容時），避免抽成 "clearly12"。
+    for tok in _TOKEN_RE.finditer(text, start, line_end):
+        core = tok.group().strip("*")
+        if core and core.rstrip(",:").lower() not in _LEAD_ADVERBS:
+            start = tok.start()
+            break
+    raw, end = _line_answer(text, start, max_chars)
+    if not raw or len(raw) > max_chars:
+        return raw, end
+    # 修正：「12 or 13」「12, 13」有多個候選，整段一起保留，不可只取第一個來給分。
+    parts, span_end = [raw], end
+    while True:
+        nxt = _next_candidate(text, span_end, line_end)
+        if nxt is None or span_end - start > max_chars:
+            break
+        sep, cand, span_end = nxt
+        parts += [sep, cand]
+    if len(parts) == 1:
+        return raw, end
+    values = {parse_number(normalize_answer(c)) for c in parts[::2]}
+    if len(values) == 1 and None not in values:
+        return raw, end
+    return " ".join(parts), span_end
+
+
+def _next_candidate(text: str, end: int, stop: int) -> tuple[str, str, int] | None:
+    """``(separator, candidate, end)`` of a further answer candidate right after an answer span, or ``None``."""
+    if text[end - 1 : end] in (".", "?", "!", ";", ":"):
+        return None  # 句子已結束，後面是另一句
+    comma = text[end - 1 : end] == "," or text[end - 3 : end] == ",**"
+    sep = "," if comma else ""
+    it = _TOKEN_RE.finditer(text, end, min(stop, end + 256))  # 有界掃描，維持線性時間
+    for m in it:
+        core = m.group().strip("*")
+        word = core.strip("()").rstrip(",").lower()
+        if not core:
+            continue
+        if core == "," and not sep:
+            sep = ","
+        elif word in ("or", "and"):
+            sep = word
+        elif sep and word in _LEAD_ADVERBS:
+            continue
+        else:
+            break
+    else:
+        return None
+    if not sep:
+        return None
+    cand = core.strip("()")
+    bare = cand.rstrip(_STOP_PUNCT).rstrip(")")
+    cand_end = m.end()
+    for open_, close in _DELIMS:
+        if text.startswith(open_, m.start(), stop):
+            k = _find_closing(text, m.start() + len(open_), close, stop)
+            if k >= 0:
+                bare, cand_end = text[m.start() : k + len(close)], k + len(close)
+                break
+    else:
+        if _CANDIDATE_RE.fullmatch(bare) is None:
+            return None  # "5, as shown above" / "5, 2+3=5": commentary, not a second candidate
+    if cand.endswith((",", ".", ";", ":", "?")):
+        return sep, bare, cand_end
+    following = _TOKEN_RE.search(text, cand_end, stop)
+    word = "" if following is None else following.group().strip("*.,;:?!()").lower()
+    if word in _COPULAS or (sep == "," and _is_word(word) and word not in ("or", "and")):
+        return None  # "5, 6 is wrong" / "5, 2 more than 3": a new clause about another number
+    return sep, bare, cand_end
 
 
 def _line_answer(text: str, start: int, max_chars: int) -> tuple[str, int]:
@@ -451,7 +550,7 @@ class MathVerifier(BaseVerifier):
                 for last in _ANSWER_PHRASE_RE.finditer(text):  # noqa: B007 - we want the last match
                     pass
                 if last is not None:
-                    answer, end = _line_answer(text, last.end(), self.max_answer_chars)
+                    answer, end = _phrase_answer(text, last.end(), self.max_answer_chars)
                     return answer, end, "answer_phrase"
         return None
 
