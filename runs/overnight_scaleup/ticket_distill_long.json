@@ -1,0 +1,2956 @@
+{
+  "schema_version": "overnight_scaleup_track_c_v1",
+  "track": "track_c_ticket_distill_long",
+  "generated_at_utc": "2026-12-04T19:01:17.368599+00:00",
+  "mode": "formal",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "device": "mps:0",
+  "dtype": "torch.float32",
+  "teacher_identity": {
+    "model_id": "Qwen/Qwen3.5-0.8B",
+    "revision": "4d58a7b524cd33ed843d5125be8cd8f0a452d9bf",
+    "snapshot": "/Users/meow233/.cache/huggingface/hub/models--Qwen--Qwen3.5-0.8B/snapshots/4d58a7b524cd33ed843d5125be8cd8f0a452d9bf",
+    "local_path_override": false,
+    "local_files_only": true,
+    "files": {
+      "chat_template.jinja": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+      "config.json": "b90b86f35c8e6925ef74ee04d0e758f0a845c83a42089ad82bbaa948de9b4204",
+      "configuration.json": "2d4464e2ead06bc9bc718c781309ad1e7baded626d66e8dcdc8b469ba185faf0",
+      "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
+      "model.safetensors-00001-of-00001.safetensors": "04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696",
+      "model.safetensors.index.json": "d8a08838a613b025eb7952ed9db11696213e57e76a375661ef5c12f9dd5dcf4e",
+      "preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
+      "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+      "tokenizer_config.json": "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c",
+      "video_preprocessor_config.json": "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13",
+      "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003"
+    },
+    "checkpoint_text_consistency": {
+      "matched_tensors": 320,
+      "tied_names": [
+        "lm_head.weight"
+      ],
+      "source_dtypes": [
+        "torch.bfloat16",
+        "torch.float32"
+      ],
+      "executed_parameter_dtypes": [
+        "torch.float32"
+      ],
+      "skipped_nontext_checkpoint_tensors": 168
+    },
+    "text_parameter_sha256": "86995b12cb4865f64b5fd1a7117589129ce0c8c5a9e62b4e3293099ded7f3173",
+    "model_class": "Qwen3_5ForCausalLM",
+    "parameter_count": 752393024,
+    "device": "mps:0",
+    "dtype": "torch.float32",
+    "checkpoint_dtype": "bfloat16",
+    "cuda_device_name": null,
+    "global_rank": 0,
+    "local_rank": null,
+    "load_and_verify_seconds": 4.338728834001813,
+    "targets_sha256": "d9353407fb39c4812a1288d5fd14429e43f48f655130ab2b498a5fcd3899f31d",
+    "target_backup_bytes": 176160768
+  },
+  "protocol": {
+    "keep_ratio": 0.25,
+    "tracked_layers": [
+      "model.layers.20.mlp.down_proj",
+      "model.layers.21.mlp.down_proj",
+      "model.layers.22.mlp.down_proj",
+      "model.layers.23.mlp.down_proj"
+    ],
+    "tracer_steps": 48,
+    "distill_steps": 1200,
+    "batch_size": 8,
+    "topk_k": 64,
+    "kl_temperature": 1.0,
+    "anti_eos_answer_weight": 4.0,
+    "anti_eos_terminal_weight": 0.4,
+    "student_config": {
+      "vocab_size": 248320,
+      "d_emb": 48,
+      "d_model": 192,
+      "num_layers": 4,
+      "num_heads": 6,
+      "mlp_dim": 512,
+      "max_seq_len": 512,
+      "rope_theta": 10000.0,
+      "rms_norm_eps": 1e-06,
+      "eos_token_id": 248046,
+      "pad_token_id": 248044,
+      "stop_token_ids": [
+        248044,
+        248046
+      ],
+      "tokenizer_path": "/Users/meow233/.cache/huggingface/hub/models--Qwen--Qwen3.5-0.8B/snapshots/4d58a7b524cd33ed843d5125be8cd8f0a452d9bf"
+    }
+  },
+  "dataset_audit": {
+    "counts": {
+      "train": 1024,
+      "val": 128,
+      "test": 128
+    },
+    "id_overlaps": {
+      "train/val": 0,
+      "train/test": 0,
+      "val/test": 0
+    },
+    "normalized_content_overlaps": {
+      "train/val": 0,
+      "train/test": 0,
+      "val/test": 0
+    },
+    "zero_overlap_verified": true,
+    "breakdown": {
+      "train_tasks": 716,
+      "train_lm": 308,
+      "val_tasks": 96,
+      "val_lm": 32,
+      "test_tasks": 96,
+      "test_lm": 32
+    },
+    "manifest": {
+      "train": {
+        "count": 1024,
+        "sha256": "d9e1734dcd5dcde68d44e2b32ce2f131c3751c4615f7127dd032fca2ffbdf166",
+        "domains": [
+          "arith",
+          "bool",
+          "code",
+          "fsm",
+          "lm"
+        ]
+      },
+      "val": {
+        "count": 128,
+        "sha256": "97b32eae7f66ae8343e7f79ecf887a0bccd3d2a9618be776222d3c5dcf9238c6",
+        "domains": [
+          "arith",
+          "bool",
+          "code",
+          "fsm",
+          "lm"
+        ]
+      },
+      "test": {
+        "count": 128,
+        "sha256": "30f578c5951ecd342ab898fbce994253937c985ea70c655ff8d84b91255b41e2",
+        "domains": [
+          "arith",
+          "bool",
+          "code",
+          "fsm",
+          "lm"
+        ]
+      }
+    }
+  },
+  "teacher_reference": {
+    "params": 752393024,
+    "heldout_task_pass_at_1": 0.21875,
+    "heldout_task_nll": 1.1838042584570099,
+    "heldout_lm_nll": 3.256670230919888,
+    "tok_per_sec": 5.953593598426047
+  },
+  "teacher_cache_audit": {
+    "num_examples": 1024.0,
+    "total_kept_tokens": 25878.0,
+    "topk_k": 64.0,
+    "temperature": 1.0,
+    "mean_topk_prob_mass": 0.9098802657628209,
+    "mean_topk_prob_mass_task_completion": 0.9992926674780078,
+    "mean_topk_prob_mass_lm_completion": 0.8315450904230819,
+    "cache_memory_mb": 717.078369140625,
+    "cache_build_seconds": 119.89808295900002
+  },
+  "stage_a_balanced_ticket": {
+    "random_25": {
+      "overall_kl": {
+        "mean": 1.107593312116247,
+        "std": 0.2965648655863567,
+        "min": 0.9335168098893698,
+        "max": 1.450020967922981,
+        "per_seed": [
+          0.9335168098893698,
+          1.450020967922981,
+          0.93924215853639
+        ]
+      },
+      "task_kl": {
+        "mean": 0.5409224662358916,
+        "std": 0.23231456854906987,
+        "min": 0.36556618812524877,
+        "max": 0.8044064372636696,
+        "per_seed": [
+          0.36556618812524877,
+          0.8044064372636696,
+          0.4527947733187562
+        ]
+      },
+      "lm_kl": {
+        "mean": 1.2970822954454941,
+        "std": 0.3195936865074925,
+        "min": 1.1019052302969616,
+        "max": 1.6659079187456667,
+        "per_seed": [
+          1.123433737293854,
+          1.6659079187456667,
+          1.1019052302969616
+        ]
+      },
+      "overall_nll": {
+        "mean": 4.127988285991943,
+        "std": 0.35621468476513074,
+        "min": 3.913227187766032,
+        "max": 4.539173302910957,
+        "per_seed": [
+          3.931564367298842,
+          4.539173302910957,
+          3.913227187766032
+        ]
+      },
+      "task_nll": {
+        "mean": 1.8383687005788794,
+        "std": 0.4065130273038859,
+        "min": 1.5840769401658767,
+        "max": 2.307208327885488,
+        "per_seed": [
+          1.5840769401658767,
+          2.307208327885488,
+          1.6238208336852737
+        ]
+      },
+      "lm_nll": {
+        "mean": 4.8936138525880715,
+        "std": 0.33992515276531576,
+        "min": 4.678781451967363,
+        "max": 5.285519752562896,
+        "per_seed": [
+          4.716540353233954,
+          5.285519752562896,
+          4.678781451967363
+        ]
+      },
+      "task_acc": {
+        "mean": 0.16666666666666666,
+        "std": 0.03125,
+        "min": 0.13541666666666666,
+        "max": 0.19791666666666666,
+        "per_seed": [
+          0.19791666666666666,
+          0.13541666666666666,
+          0.16666666666666666
+        ]
+      }
+    },
+    "magnitude_25": {
+      "overall_kl": {
+        "mean": 1.4336987889577544,
+        "std": 0.0,
+        "min": 1.4336987889577544,
+        "max": 1.4336987889577544,
+        "per_seed": [
+          1.4336987889577544,
+          1.4336987889577544,
+          1.4336987889577544
+        ]
+      },
+      "task_kl": {
+        "mean": 0.5731295318965098,
+        "std": 0.0,
+        "min": 0.5731295318965098,
+        "max": 0.5731295318965098,
+        "per_seed": [
+          0.5731295318965098,
+          0.5731295318965098,
+          0.5731295318965098
+        ]
+      },
+      "lm_kl": {
+        "mean": 1.7214644200828297,
+        "std": 0.0,
+        "min": 1.7214644200828297,
+        "max": 1.7214644200828297,
+        "per_seed": [
+          1.7214644200828297,
+          1.7214644200828297,
+          1.7214644200828297
+        ]
+      },
+      "overall_nll": {
+        "mean": 4.531091606248869,
+        "std": 0.0,
+        "min": 4.531091606248869,
+        "max": 4.531091606248869,
+        "per_seed": [
+          4.531091606248869,
+          4.531091606248869,
+          4.531091606248869
+        ]
+      },
+      "task_nll": {
+        "mean": 1.9850680545608015,
+        "std": 0.0,
+        "min": 1.9850680545608015,
+        "max": 1.9850680545608015,
+        "per_seed": [
+          1.9850680545608015,
+          1.9850680545608015,
+          1.9850680545608015
+        ]
+      },
+      "lm_nll": {
+        "mean": 5.382456058556606,
+        "std": 0.0,
+        "min": 5.382456058556606,
+        "max": 5.382456058556606,
+        "per_seed": [
+          5.382456058556606,
+          5.382456058556606,
+          5.382456058556606
+        ]
+      },
+      "task_acc": {
+        "mean": 0.1875,
+        "std": 0.0,
+        "min": 0.1875,
+        "max": 0.1875,
+        "per_seed": [
+          0.1875,
+          0.1875,
+          0.1875
+        ]
+      }
+    },
+    "balanced_neural_ticket_25": {
+      "overall_kl": {
+        "mean": 0.4871267689803434,
+        "std": 0.012769981094622847,
+        "min": 0.47613741560106887,
+        "max": 0.5011360214894854,
+        "per_seed": [
+          0.47613741560106887,
+          0.5011360214894854,
+          0.48410686985047585
+        ]
+      },
+      "task_kl": {
+        "mean": 0.05626003917359628,
+        "std": 0.0017321513852816637,
+        "min": 0.05440410788025336,
+        "max": 0.05783375066603529,
+        "per_seed": [
+          0.05654225897450018,
+          0.05783375066603529,
+          0.05440410788025336
+        ]
+      },
+      "lm_kl": {
+        "mean": 0.631204233305579,
+        "std": 0.016725649048628315,
+        "min": 0.6164457801782575,
+        "max": 0.6493718046016058,
+        "per_seed": [
+          0.6164457801782575,
+          0.6493718046016058,
+          0.6277951151368735
+        ]
+      },
+      "overall_nll": {
+        "mean": 3.3718112917618437,
+        "std": 0.02450090381692238,
+        "min": 3.3512196167064676,
+        "max": 3.3989083636684825,
+        "per_seed": [
+          3.3512196167064676,
+          3.3989083636684825,
+          3.3653058949105814
+        ]
+      },
+      "task_nll": {
+        "mean": 1.2827099427981024,
+        "std": 0.026414947615805158,
+        "min": 1.2542778530392036,
+        "max": 1.3064895467170607,
+        "per_seed": [
+          1.2873624286380425,
+          1.3064895467170607,
+          1.2542778530392036
+        ]
+      },
+      "lm_nll": {
+        "mean": 4.070385593871748,
+        "std": 0.02862868578404411,
+        "min": 4.041352527455181,
+        "max": 4.0985919934256145,
+        "per_seed": [
+          4.041352527455181,
+          4.0985919934256145,
+          4.071212260734449
+        ]
+      },
+      "task_acc": {
+        "mean": 0.21875,
+        "std": 0.0,
+        "min": 0.21875,
+        "max": 0.21875,
+        "per_seed": [
+          0.21875,
+          0.21875,
+          0.21875
+        ]
+      }
+    }
+  },
+  "stage_b_student_distillation": {
+    "arm1_scratch_ce": {
+      "student_params": 13708992,
+      "heldout_test_nll": {
+        "mean": 10.50145079158925,
+        "std": 0.33400570201813073,
+        "min": 10.128678111169231,
+        "max": 10.773512131244724,
+        "per_seed": [
+          10.602162132353794,
+          10.128678111169231,
+          10.773512131244724
+        ]
+      },
+      "heldout_teacher_kl": {
+        "mean": 8.477081631821294,
+        "std": 0.3481200595054677,
+        "min": 8.085010311099525,
+        "max": 8.749913356083306,
+        "per_seed": [
+          8.596321228281052,
+          8.085010311099525,
+          8.749913356083306
+        ]
+      },
+      "heldout_task_nll": {
+        "mean": 1.535510161100029,
+        "std": 0.060827267648619746,
+        "min": 1.4797576072656713,
+        "max": 1.600382330293339,
+        "per_seed": [
+          1.600382330293339,
+          1.5263905457410767,
+          1.4797576072656713
+        ]
+      },
+      "heldout_task_kl": {
+        "mean": 0.8164340948794879,
+        "std": 0.08783550613721244,
+        "min": 0.7358099679811306,
+        "max": 0.9100367650036564,
+        "per_seed": [
+          0.9100367650036564,
+          0.8034555516536767,
+          0.7358099679811306
+        ]
+      },
+      "heldout_lm_nll": {
+        "mean": 13.49957040019975,
+        "std": 0.4487679601496035,
+        "min": 13.005195823222069,
+        "max": 13.881249380942947,
+        "per_seed": [
+          13.612265996434232,
+          13.005195823222069,
+          13.881249380942947
+        ]
+      },
+      "heldout_lm_kl": {
+        "mean": 11.038724469055401,
+        "std": 0.46820213735839306,
+        "min": 10.519888368537044,
+        "max": 11.429748244973256,
+        "per_seed": [
+          11.166536793655903,
+          10.519888368537044,
+          11.429748244973256
+        ]
+      },
+      "heldout_pass_at_1": {
+        "mean": 0.1875,
+        "std": 0.018042195912175804,
+        "min": 0.16666666666666666,
+        "max": 0.19791666666666666,
+        "per_seed": [
+          0.19791666666666666,
+          0.19791666666666666,
+          0.16666666666666666
+        ]
+      },
+      "heldout_format_ok_rate": {
+        "mean": 0.8958333333333334,
+        "std": 0.18042195912175804,
+        "min": 0.6875,
+        "max": 1.0,
+        "per_seed": [
+          0.6875,
+          1.0,
+          1.0
+        ]
+      },
+      "heldout_non_empty_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "train_wall_seconds": {
+        "mean": 114.03620524966634,
+        "std": 105.4374349969124,
+        "min": 51.01475083299738,
+        "max": 235.7593202499993,
+        "per_seed": [
+          235.7593202499993,
+          51.01475083299738,
+          55.33454466600233
+        ]
+      },
+      "per_seed_runs": [
+        {
+          "seed": 0,
+          "steps_executed": 1200,
+          "train_wall_seconds": 235.7593202499993,
+          "best_val_balanced_nll": 7.541958156569915,
+          "heldout_test_nll": 10.602162132353794,
+          "heldout_teacher_kl": 8.596321228281052,
+          "heldout_task_nll": 1.600382330293339,
+          "heldout_task_kl": 0.9100367650036564,
+          "heldout_lm_nll": 13.612265996434232,
+          "heldout_lm_kl": 11.166536793655903,
+          "heldout_pass_at_1": 0.19791666666666666,
+          "heldout_correct_count": 19,
+          "heldout_format_ok_rate": 0.6875,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 2.4610323905944824,
+              "loss_ce": 2.4610323905944824,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.6285839837028067,
+              "val_lm_nll": 13.455332329437024,
+              "val_balanced_nll": 7.541958156569915
+            },
+            {
+              "step": 300.0,
+              "total_loss": 1.8284188508987427,
+              "loss_ce": 1.8284188508987427,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.4102050176275984,
+              "val_lm_nll": 14.723230260019085,
+              "val_balanced_nll": 8.066717638823341
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.5592762231826782,
+              "loss_ce": 1.5592762231826782,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.3774006713329432,
+              "val_lm_nll": 15.900444298664123,
+              "val_balanced_nll": 8.638922484998533
+            },
+            {
+              "step": 600.0,
+              "total_loss": 0.6952787637710571,
+              "loss_ce": 0.6952787637710571,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.429765289575518,
+              "val_lm_nll": 18.104352785066794,
+              "val_balanced_nll": 9.767059037321156
+            },
+            {
+              "step": 750.0,
+              "total_loss": 0.4829488694667816,
+              "loss_ce": 0.4829488694667816,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.3319202876826215,
+              "val_lm_nll": 18.662461235687022,
+              "val_balanced_nll": 9.997190761684822
+            },
+            {
+              "step": 900.0,
+              "total_loss": 0.8562101125717163,
+              "loss_ce": 0.8562101125717163,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.2887274284194745,
+              "val_lm_nll": 19.092804747137404,
+              "val_balanced_nll": 10.190766087778439
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 0.35895493626594543,
+              "loss_ce": 0.35895493626594543,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.2780679543112867,
+              "val_lm_nll": 19.121949546755726,
+              "val_balanced_nll": 10.200008750533506
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.052986979484558,
+              "loss_ce": 1.052986979484558,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.2690460104249122,
+              "val_lm_nll": 19.316068553196565,
+              "val_balanced_nll": 10.292557281810739
+            }
+          ]
+        },
+        {
+          "seed": 1,
+          "steps_executed": 1200,
+          "train_wall_seconds": 51.01475083299738,
+          "best_val_balanced_nll": 7.2049301998734805,
+          "heldout_test_nll": 10.128678111169231,
+          "heldout_teacher_kl": 8.085010311099525,
+          "heldout_task_nll": 1.5263905457410767,
+          "heldout_task_kl": 0.8034555516536767,
+          "heldout_lm_nll": 13.005195823222069,
+          "heldout_lm_kl": 10.519888368537044,
+          "heldout_pass_at_1": 0.19791666666666666,
+          "heldout_correct_count": 19,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.016181230545044,
+              "loss_ce": 3.016181230545044,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.6180359424473432,
+              "val_lm_nll": 12.791824457299619,
+              "val_balanced_nll": 7.2049301998734805
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.123638153076172,
+              "loss_ce": 2.123638153076172,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.7779253148822531,
+              "val_lm_nll": 15.220703125,
+              "val_balanced_nll": 8.499314219941127
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.0316671133041382,
+              "loss_ce": 1.0316671133041382,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.7019680880239882,
+              "val_lm_nll": 17.64003086235687,
+              "val_balanced_nll": 9.67099947519043
+            },
+            {
+              "step": 600.0,
+              "total_loss": 0.6903484463691711,
+              "loss_ce": 0.6903484463691711,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.3294163842558335,
+              "val_lm_nll": 20.42021558921756,
+              "val_balanced_nll": 10.874815986736696
+            },
+            {
+              "step": 750.0,
+              "total_loss": 0.3665097951889038,
+              "loss_ce": 0.3665097951889038,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.1508271641668244,
+              "val_lm_nll": 21.36565556416985,
+              "val_balanced_nll": 11.258241364168336
+            },
+            {
+              "step": 900.0,
+              "total_loss": 0.7248759269714355,
+              "loss_ce": 0.7248759269714355,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.1986836672879526,
+              "val_lm_nll": 21.523913853769084,
+              "val_balanced_nll": 11.361298760528518
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 0.21571791172027588,
+              "loss_ce": 0.21571791172027588,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.1161159229698685,
+              "val_lm_nll": 21.63857720062023,
+              "val_balanced_nll": 11.377346561795049
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 0.3788771629333496,
+              "loss_ce": 0.3788771629333496,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.1417282373369528,
+              "val_lm_nll": 21.75180403148855,
+              "val_balanced_nll": 11.446766134412751
+            }
+          ]
+        },
+        {
+          "seed": 2,
+          "steps_executed": 1200,
+          "train_wall_seconds": 55.33454466600233,
+          "best_val_balanced_nll": 7.718618170992249,
+          "heldout_test_nll": 10.773512131244724,
+          "heldout_teacher_kl": 8.749913356083306,
+          "heldout_task_nll": 1.4797576072656713,
+          "heldout_task_kl": 0.7358099679811306,
+          "heldout_lm_nll": 13.881249380942947,
+          "heldout_lm_kl": 11.429748244973256,
+          "heldout_pass_at_1": 0.16666666666666666,
+          "heldout_correct_count": 16,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 2.1016769409179688,
+              "loss_ce": 2.1016769409179688,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.6347345528623607,
+              "val_lm_nll": 13.802501789122138,
+              "val_balanced_nll": 7.718618170992249
+            },
+            {
+              "step": 300.0,
+              "total_loss": 1.8753457069396973,
+              "loss_ce": 1.8753457069396973,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.851952540191785,
+              "val_lm_nll": 14.904052361641222,
+              "val_balanced_nll": 8.378002450916503
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.6295802593231201,
+              "loss_ce": 1.6295802593231201,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.3605771505885187,
+              "val_lm_nll": 15.883690660782444,
+              "val_balanced_nll": 8.62213390568548
+            },
+            {
+              "step": 600.0,
+              "total_loss": 0.8443583846092224,
+              "loss_ce": 0.8443583846092224,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.524742916292031,
+              "val_lm_nll": 18.085654222328245,
+              "val_balanced_nll": 9.805198569310138
+            },
+            {
+              "step": 750.0,
+              "total_loss": 0.9931392073631287,
+              "loss_ce": 0.9931392073631287,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.2587931124649383,
+              "val_lm_nll": 16.965201574427482,
+              "val_balanced_nll": 9.11199734344621
+            },
+            {
+              "step": 900.0,
+              "total_loss": 0.997740626335144,
+              "loss_ce": 0.997740626335144,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.0996790814504749,
+              "val_lm_nll": 18.322516102099236,
+              "val_balanced_nll": 9.711097591774855
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 0.3322809338569641,
+              "loss_ce": 0.3322809338569641,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.1445196546646992,
+              "val_lm_nll": 18.64468556178435,
+              "val_balanced_nll": 9.894602608224524
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 0.6574440002441406,
+              "loss_ce": 0.6574440002441406,
+              "loss_kl": 0.0,
+              "loss_hid": 0.0,
+              "val_task_nll": 1.1272957923653892,
+              "val_lm_nll": 18.693447340171755,
+              "val_balanced_nll": 9.910371566268571
+            }
+          ]
+        }
+      ]
+    },
+    "arm2_full_kd_fitnets": {
+      "student_params": 13708992,
+      "heldout_test_nll": {
+        "mean": 8.138307823610042,
+        "std": 0.11289055220836114,
+        "min": 8.052152393549468,
+        "max": 8.266103943849686,
+        "per_seed": [
+          8.266103943849686,
+          8.09666713343097,
+          8.052152393549468
+        ]
+      },
+      "heldout_teacher_kl": {
+        "mean": 5.6075012685756125,
+        "std": 0.09569914477725248,
+        "min": 5.542455213370062,
+        "max": 5.717387623005411,
+        "per_seed": [
+          5.717387623005411,
+          5.542455213370062,
+          5.562660969351363
+        ]
+      },
+      "heldout_task_nll": {
+        "mean": 1.4699646646942572,
+        "std": 0.134970427418947,
+        "min": 1.320036937840177,
+        "max": 1.5817832946777344,
+        "per_seed": [
+          1.5080737615648605,
+          1.5817832946777344,
+          1.320036937840177
+        ]
+      },
+      "heldout_task_kl": {
+        "mean": 0.5925853934144898,
+        "std": 0.0770053377163689,
+        "min": 0.5054846668695386,
+        "max": 0.6516250953855107,
+        "per_seed": [
+          0.6206464179884201,
+          0.6516250953855107,
+          0.5054846668695386
+        ]
+      },
+      "heldout_lm_nll": {
+        "mean": 10.368134141409138,
+        "std": 0.1373688649650726,
+        "min": 10.27517821104893,
+        "max": 10.52592069260103,
+        "per_seed": [
+          10.52592069260103,
+          10.27517821104893,
+          10.303303520577456
+        ]
+      },
+      "heldout_lm_kl": {
+        "mean": 7.284438272789553,
+        "std": 0.12476096602974784,
+        "min": 7.177899198940175,
+        "max": 7.421686187599049,
+        "per_seed": [
+          7.421686187599049,
+          7.177899198940175,
+          7.253729431829437
+        ]
+      },
+      "heldout_pass_at_1": {
+        "mean": 0.20833333333333334,
+        "std": 0.02083333333333333,
+        "min": 0.1875,
+        "max": 0.22916666666666666,
+        "per_seed": [
+          0.20833333333333334,
+          0.1875,
+          0.22916666666666666
+        ]
+      },
+      "heldout_format_ok_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "heldout_non_empty_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "train_wall_seconds": {
+        "mean": 168.1028704863323,
+        "std": 154.09057480930844,
+        "min": 65.95906416700018,
+        "max": 345.34484683299524,
+        "per_seed": [
+          345.34484683299524,
+          65.95906416700018,
+          93.00470045900147
+        ]
+      },
+      "per_seed_runs": [
+        {
+          "seed": 0,
+          "steps_executed": 1200,
+          "train_wall_seconds": 345.34484683299524,
+          "best_val_balanced_nll": 5.911297513032587,
+          "heldout_test_nll": 8.266103943849686,
+          "heldout_teacher_kl": 5.717387623005411,
+          "heldout_task_nll": 1.5080737615648605,
+          "heldout_task_kl": 0.6206464179884201,
+          "heldout_lm_nll": 10.52592069260103,
+          "heldout_lm_kl": 7.421686187599049,
+          "heldout_pass_at_1": 0.20833333333333334,
+          "heldout_correct_count": 20,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.31014347076416,
+              "loss_ce": 2.7109782695770264,
+              "loss_kl": 2.1251235008239746,
+              "loss_hid": 0.8169644474983215,
+              "val_task_nll": 1.5088586681214724,
+              "val_lm_nll": 10.313736357943702,
+              "val_balanced_nll": 5.911297513032587
+            },
+            {
+              "step": 300.0,
+              "total_loss": 3.633307695388794,
+              "loss_ce": 2.900081157684326,
+              "loss_kl": 2.596179723739624,
+              "loss_hid": 0.6711019277572632,
+              "val_task_nll": 1.2748109254542952,
+              "val_lm_nll": 11.339333104723282,
+              "val_balanced_nll": 6.307072015088789
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.17020320892334,
+              "loss_ce": 2.025367259979248,
+              "loss_kl": 1.1912739276885986,
+              "loss_hid": 0.4804370105266571,
+              "val_task_nll": 1.422027150964947,
+              "val_lm_nll": 11.161411617366412,
+              "val_balanced_nll": 6.291719384165679
+            },
+            {
+              "step": 600.0,
+              "total_loss": 2.3367676734924316,
+              "loss_ce": 1.6977856159210205,
+              "loss_kl": 1.8177703619003296,
+              "loss_hid": 0.4548681974411011,
+              "val_task_nll": 1.3163408623918038,
+              "val_lm_nll": 11.614453125,
+              "val_balanced_nll": 6.465396993695903
+            },
+            {
+              "step": 750.0,
+              "total_loss": 2.103416919708252,
+              "loss_ce": 1.437408208847046,
+              "loss_kl": 1.7023844718933105,
+              "loss_hid": 0.4390825927257538,
+              "val_task_nll": 1.3461676946295515,
+              "val_lm_nll": 12.151684011211833,
+              "val_balanced_nll": 6.748925852920692
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.562964677810669,
+              "loss_ce": 1.3775532245635986,
+              "loss_kl": 0.9734975695610046,
+              "loss_hid": 0.30466851592063904,
+              "val_task_nll": 1.2068540430279031,
+              "val_lm_nll": 12.40283762225668,
+              "val_balanced_nll": 6.804845832642291
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.4609113931655884,
+              "loss_ce": 1.0418545007705688,
+              "loss_kl": 1.1084647178649902,
+              "loss_hid": 0.34143954515457153,
+              "val_task_nll": 1.223413156517802,
+              "val_lm_nll": 12.413556327528626,
+              "val_balanced_nll": 6.818484742023214
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.5228123664855957,
+              "loss_ce": 1.4277311563491821,
+              "loss_kl": 0.8745601773262024,
+              "loss_hid": 0.2828751504421234,
+              "val_task_nll": 1.186555333074494,
+              "val_lm_nll": 12.50120691197519,
+              "val_balanced_nll": 6.843881122524842
+            }
+          ]
+        },
+        {
+          "seed": 1,
+          "steps_executed": 1200,
+          "train_wall_seconds": 65.95906416700018,
+          "best_val_balanced_nll": 5.859821391635613,
+          "heldout_test_nll": 8.09666713343097,
+          "heldout_teacher_kl": 5.542455213370062,
+          "heldout_task_nll": 1.5817832946777344,
+          "heldout_task_kl": 0.6516250953855107,
+          "heldout_lm_nll": 10.27517821104893,
+          "heldout_lm_kl": 7.177899198940175,
+          "heldout_pass_at_1": 0.1875,
+          "heldout_correct_count": 18,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.363452196121216,
+              "loss_ce": 2.9346516132354736,
+              "loss_kl": 2.035050392150879,
+              "loss_hid": 0.7632617354393005,
+              "val_task_nll": 1.542505155050807,
+              "val_lm_nll": 10.17713762822042,
+              "val_balanced_nll": 5.859821391635613
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.6897008419036865,
+              "loss_ce": 2.2340424060821533,
+              "loss_kl": 1.7852630615234375,
+              "loss_hid": 0.5562349557876587,
+              "val_task_nll": 1.2481556022744873,
+              "val_lm_nll": 10.881829973759542,
+              "val_balanced_nll": 6.0649927880170145
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.0632154941558838,
+              "loss_ce": 1.1558550596237183,
+              "loss_kl": 0.3183329701423645,
+              "loss_hid": 0.3574053943157196,
+              "val_task_nll": 1.3089874368407128,
+              "val_lm_nll": 11.375481199308206,
+              "val_balanced_nll": 6.34223431807446
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.7557575702667236,
+              "loss_ce": 1.1329526901245117,
+              "loss_kl": 1.4692109823226929,
+              "loss_hid": 0.3889184892177582,
+              "val_task_nll": 1.285259095582668,
+              "val_lm_nll": 11.79919452230439,
+              "val_balanced_nll": 6.5422268089435285
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.5868642330169678,
+              "loss_ce": 0.8396244645118713,
+              "loss_kl": 1.483929991722107,
+              "loss_hid": 0.3854629397392273,
+              "val_task_nll": 1.1527552163548407,
+              "val_lm_nll": 11.941484151359733,
+              "val_balanced_nll": 6.547119683857287
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.3722606897354126,
+              "loss_ce": 1.1219509840011597,
+              "loss_kl": 0.8878680467605591,
+              "loss_hid": 0.33273833990097046,
+              "val_task_nll": 1.1854895201023454,
+              "val_lm_nll": 11.989985761569656,
+              "val_balanced_nll": 6.587737640836001
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.3622400760650635,
+              "loss_ce": 0.7349293231964111,
+              "loss_kl": 1.2450600862503052,
+              "loss_hid": 0.3484925329685211,
+              "val_task_nll": 1.1429906668642018,
+              "val_lm_nll": 12.084665732347329,
+              "val_balanced_nll": 6.6138281996057655
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.420660376548767,
+              "loss_ce": 0.8647439479827881,
+              "loss_kl": 1.1744698286056519,
+              "loss_hid": 0.39426398277282715,
+              "val_task_nll": 1.1387693430358619,
+              "val_lm_nll": 12.178132454675573,
+              "val_balanced_nll": 6.658450898855717
+            }
+          ]
+        },
+        {
+          "seed": 2,
+          "steps_executed": 1200,
+          "train_wall_seconds": 93.00470045900147,
+          "best_val_balanced_nll": 5.920402795450591,
+          "heldout_test_nll": 8.052152393549468,
+          "heldout_teacher_kl": 5.562660969351363,
+          "heldout_task_nll": 1.320036937840177,
+          "heldout_task_kl": 0.5054846668695386,
+          "heldout_lm_nll": 10.303303520577456,
+          "heldout_lm_kl": 7.253729431829437,
+          "heldout_pass_at_1": 0.22916666666666666,
+          "heldout_correct_count": 22,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 2.391059398651123,
+              "loss_ce": 2.0419983863830566,
+              "loss_kl": 1.3188121318817139,
+              "loss_hid": 0.7491461038589478,
+              "val_task_nll": 1.4626649360824786,
+              "val_lm_nll": 10.378140654818703,
+              "val_balanced_nll": 5.920402795450591
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.479915142059326,
+              "loss_ce": 2.2216601371765137,
+              "loss_kl": 1.4777973890304565,
+              "loss_hid": 0.5204809308052063,
+              "val_task_nll": 1.5544506694776896,
+              "val_lm_nll": 10.715184428673664,
+              "val_balanced_nll": 6.134817549075677
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.4390196800231934,
+              "loss_ce": 2.0636425018310547,
+              "loss_kl": 1.633110523223877,
+              "loss_hid": 0.44193562865257263,
+              "val_task_nll": 1.5114378403987128,
+              "val_lm_nll": 11.631881411020993,
+              "val_balanced_nll": 6.571659625709853
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.8730578422546387,
+              "loss_ce": 1.3778915405273438,
+              "loss_kl": 1.3657426834106445,
+              "loss_hid": 0.45375436544418335,
+              "val_task_nll": 1.2622970043300006,
+              "val_lm_nll": 11.584797680104963,
+              "val_balanced_nll": 6.423547342217482
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.5623130798339844,
+              "loss_ce": 1.282204031944275,
+              "loss_kl": 1.1004290580749512,
+              "loss_hid": 0.26546621322631836,
+              "val_task_nll": 1.2705195254691373,
+              "val_lm_nll": 11.750841632872138,
+              "val_balanced_nll": 6.5106805791706375
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.6486420631408691,
+              "loss_ce": 1.3098686933517456,
+              "loss_kl": 1.1591765880584717,
+              "loss_hid": 0.3344297409057617,
+              "val_task_nll": 1.193190620859289,
+              "val_lm_nll": 11.955961131321565,
+              "val_balanced_nll": 6.574575876090427
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.485554575920105,
+              "loss_ce": 0.8376871943473816,
+              "loss_kl": 1.3076839447021484,
+              "loss_hid": 0.3966635763645172,
+              "val_task_nll": 1.2114265542723535,
+              "val_lm_nll": 12.102154401240458,
+              "val_balanced_nll": 6.656790477756406
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.3027151823043823,
+              "loss_ce": 1.0549598932266235,
+              "loss_kl": 0.8520984053611755,
+              "loss_hid": 0.3169603645801544,
+              "val_task_nll": 1.1478041594249035,
+              "val_lm_nll": 12.146468720181298,
+              "val_balanced_nll": 6.647136439803101
+            }
+          ]
+        }
+      ]
+    },
+    "arm3_random_ticket_kd": {
+      "student_params": 13708992,
+      "heldout_test_nll": {
+        "mean": 8.154646378892428,
+        "std": 0.1208950608973217,
+        "min": 8.067382631279227,
+        "max": 8.292641352021496,
+        "per_seed": [
+          8.292641352021496,
+          8.103915153376564,
+          8.067382631279227
+        ]
+      },
+      "heldout_teacher_kl": {
+        "mean": 5.6317234088387265,
+        "std": 0.15195179999995476,
+        "min": 5.506143782880697,
+        "max": 5.800634226719727,
+        "per_seed": [
+          5.800634226719727,
+          5.588392216915755,
+          5.506143782880697
+        ]
+      },
+      "heldout_task_nll": {
+        "mean": 1.3020818448179705,
+        "std": 0.1973996385068899,
+        "min": 1.0845534880579366,
+        "max": 1.4698178621264995,
+        "per_seed": [
+          1.0845534880579366,
+          1.4698178621264995,
+          1.3518741842694757
+        ]
+      },
+      "heldout_task_kl": {
+        "mean": 0.5474931512022094,
+        "std": 0.0742578539149951,
+        "min": 0.46770278876426663,
+        "max": 0.614579367976618,
+        "per_seed": [
+          0.46770278876426663,
+          0.614579367976618,
+          0.5601972968657435
+        ]
+      },
+      "heldout_lm_nll": {
+        "mean": 10.446074456055204,
+        "std": 0.22251188446747033,
+        "min": 10.312980543036847,
+        "max": 10.702952824757329,
+        "per_seed": [
+          10.702952824757329,
+          10.322290000371435,
+          10.312980543036847
+        ]
+      },
+      "heldout_lm_kl": {
+        "mean": 7.331838439522253,
+        "std": 0.2230517389536621,
+        "min": 7.160018122895206,
+        "max": 7.58391240961767,
+        "per_seed": [
+          7.58391240961767,
+          7.251584786053883,
+          7.160018122895206
+        ]
+      },
+      "heldout_pass_at_1": {
+        "mean": 0.22569444444444445,
+        "std": 0.01591172116304111,
+        "min": 0.20833333333333334,
+        "max": 0.23958333333333334,
+        "per_seed": [
+          0.23958333333333334,
+          0.20833333333333334,
+          0.22916666666666666
+        ]
+      },
+      "heldout_format_ok_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "heldout_non_empty_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "train_wall_seconds": {
+        "mean": 148.1431393606666,
+        "std": 128.22879333110694,
+        "min": 58.60240858299949,
+        "max": 295.03826466600003,
+        "per_seed": [
+          295.03826466600003,
+          58.60240858299949,
+          90.78874483300024
+        ]
+      },
+      "per_seed_runs": [
+        {
+          "seed": 0,
+          "steps_executed": 1200,
+          "train_wall_seconds": 295.03826466600003,
+          "best_val_balanced_nll": 6.003827088906312,
+          "heldout_test_nll": 8.292641352021496,
+          "heldout_teacher_kl": 5.800634226719727,
+          "heldout_task_nll": 1.0845534880579366,
+          "heldout_task_kl": 0.46770278876426663,
+          "heldout_lm_nll": 10.702952824757329,
+          "heldout_lm_kl": 7.58391240961767,
+          "heldout_pass_at_1": 0.23958333333333334,
+          "heldout_correct_count": 23,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.147871732711792,
+              "loss_ce": 2.6504228115081787,
+              "loss_kl": 1.99095618724823,
+              "loss_hid": 0.7260885834693909,
+              "val_task_nll": 1.5271136918256987,
+              "val_lm_nll": 10.812661020992367,
+              "val_balanced_nll": 6.169887356409033
+            },
+            {
+              "step": 300.0,
+              "total_loss": 3.4234139919281006,
+              "loss_ce": 2.693342924118042,
+              "loss_kl": 2.5312821865081787,
+              "loss_hid": 0.5772776007652283,
+              "val_task_nll": 1.2264749972305633,
+              "val_lm_nll": 10.781179180582061,
+              "val_balanced_nll": 6.003827088906312
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.0077743530273438,
+              "loss_ce": 1.892484426498413,
+              "loss_kl": 1.1064013242721558,
+              "loss_hid": 0.4168857932090759,
+              "val_task_nll": 1.256169356963708,
+              "val_lm_nll": 11.25391184100668,
+              "val_balanced_nll": 6.255040598985194
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.9546425342559814,
+              "loss_ce": 1.2937413454055786,
+              "loss_kl": 1.6414834260940552,
+              "loss_hid": 0.38701528310775757,
+              "val_task_nll": 1.2186745126867085,
+              "val_lm_nll": 11.777184965410305,
+              "val_balanced_nll": 6.497929739048507
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.7626384496688843,
+              "loss_ce": 1.1051164865493774,
+              "loss_kl": 1.5247735977172852,
+              "loss_hid": 0.3694087862968445,
+              "val_task_nll": 1.2377664675271458,
+              "val_lm_nll": 12.080481422948473,
+              "val_balanced_nll": 6.65912394523781
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.4025871753692627,
+              "loss_ce": 1.2135289907455444,
+              "loss_kl": 0.9220167398452759,
+              "loss_hid": 0.24251940846443176,
+              "val_task_nll": 1.2115914264964638,
+              "val_lm_nll": 12.305510496183206,
+              "val_balanced_nll": 6.758550961339835
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.2620351314544678,
+              "loss_ce": 0.8617151975631714,
+              "loss_kl": 1.012800931930542,
+              "loss_hid": 0.2746506929397583,
+              "val_task_nll": 1.2064459040301487,
+              "val_lm_nll": 12.348600757395038,
+              "val_balanced_nll": 6.777523330712594
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.4221506118774414,
+              "loss_ce": 1.3474242687225342,
+              "loss_kl": 0.8332533240318298,
+              "loss_hid": 0.22748810052871704,
+              "val_task_nll": 1.1487027306913804,
+              "val_lm_nll": 12.43253071326336,
+              "val_balanced_nll": 6.79061672197737
+            }
+          ]
+        },
+        {
+          "seed": 1,
+          "steps_executed": 1200,
+          "train_wall_seconds": 58.60240858299949,
+          "best_val_balanced_nll": 5.901626768213846,
+          "heldout_test_nll": 8.103915153376564,
+          "heldout_teacher_kl": 5.588392216915755,
+          "heldout_task_nll": 1.4698178621264995,
+          "heldout_task_kl": 0.614579367976618,
+          "heldout_lm_nll": 10.322290000371435,
+          "heldout_lm_kl": 7.251584786053883,
+          "heldout_pass_at_1": 0.20833333333333334,
+          "heldout_correct_count": 20,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.3877367973327637,
+              "loss_ce": 2.9827842712402344,
+              "loss_kl": 2.033045530319214,
+              "loss_hid": 0.756477415561676,
+              "val_task_nll": 1.5073621808694848,
+              "val_lm_nll": 10.295891355558206,
+              "val_balanced_nll": 5.901626768213846
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.628109931945801,
+              "loss_ce": 2.2634801864624023,
+              "loss_kl": 1.6408745050430298,
+              "loss_hid": 0.5709945559501648,
+              "val_task_nll": 1.3150232289856225,
+              "val_lm_nll": 11.043194253936068,
+              "val_balanced_nll": 6.179108741460846
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.081242322921753,
+              "loss_ce": 1.1676280498504639,
+              "loss_kl": 0.3192217946052551,
+              "loss_hid": 0.378264844417572,
+              "val_task_nll": 1.333059957899186,
+              "val_lm_nll": 11.47327461533874,
+              "val_balanced_nll": 6.403167286618963
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.8067164421081543,
+              "loss_ce": 1.1695431470870972,
+              "loss_kl": 1.4929434061050415,
+              "loss_hid": 0.4184490442276001,
+              "val_task_nll": 1.365679837533556,
+              "val_lm_nll": 11.822142995586832,
+              "val_balanced_nll": 6.593911416560194
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.5959670543670654,
+              "loss_ce": 0.8384901881217957,
+              "loss_kl": 1.4761857986450195,
+              "loss_hid": 0.41432273387908936,
+              "val_task_nll": 1.1815152609400812,
+              "val_lm_nll": 12.090643263955153,
+              "val_balanced_nll": 6.636079262447617
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.384499192237854,
+              "loss_ce": 1.1472208499908447,
+              "loss_kl": 0.879426896572113,
+              "loss_hid": 0.3370211720466614,
+              "val_task_nll": 1.1960581472791765,
+              "val_lm_nll": 12.055343511450381,
+              "val_balanced_nll": 6.625700829364779
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.3791890144348145,
+              "loss_ce": 0.7334796190261841,
+              "loss_kl": 1.2542502880096436,
+              "loss_hid": 0.3731023073196411,
+              "val_task_nll": 1.1675330678796978,
+              "val_lm_nll": 12.134333626550573,
+              "val_balanced_nll": 6.650933347215135
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.4332681894302368,
+              "loss_ce": 0.8443998098373413,
+              "loss_kl": 1.1945230960845947,
+              "loss_hid": 0.4198286235332489,
+              "val_task_nll": 1.1639525795823151,
+              "val_lm_nll": 12.216457314527672,
+              "val_balanced_nll": 6.690204947054993
+            }
+          ]
+        },
+        {
+          "seed": 2,
+          "steps_executed": 1200,
+          "train_wall_seconds": 90.78874483300024,
+          "best_val_balanced_nll": 5.889498070310431,
+          "heldout_test_nll": 8.067382631279227,
+          "heldout_teacher_kl": 5.506143782880697,
+          "heldout_task_nll": 1.3518741842694757,
+          "heldout_task_kl": 0.5601972968657435,
+          "heldout_lm_nll": 10.312980543036847,
+          "heldout_lm_kl": 7.160018122895206,
+          "heldout_pass_at_1": 0.22916666666666666,
+          "heldout_correct_count": 22,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 2.480607748031616,
+              "loss_ce": 2.0251026153564453,
+              "loss_kl": 1.3878226280212402,
+              "loss_hid": 0.8657049536705017,
+              "val_task_nll": 1.5026945542659003,
+              "val_lm_nll": 10.276301586354961,
+              "val_balanced_nll": 5.889498070310431
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.589003086090088,
+              "loss_ce": 2.253556728363037,
+              "loss_kl": 1.5781385898590088,
+              "loss_hid": 0.5799714922904968,
+              "val_task_nll": 1.4968981133683663,
+              "val_lm_nll": 10.84276001908397,
+              "val_balanced_nll": 6.169829066226169
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.703350782394409,
+              "loss_ce": 2.3223276138305664,
+              "loss_kl": 1.7767153978347778,
+              "loss_hid": 0.4878498613834381,
+              "val_task_nll": 1.3983263864391176,
+              "val_lm_nll": 11.20968660543893,
+              "val_balanced_nll": 6.304006495939024
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.996856451034546,
+              "loss_ce": 1.5269559621810913,
+              "loss_kl": 1.4107115268707275,
+              "loss_hid": 0.4685116410255432,
+              "val_task_nll": 1.3606708207319487,
+              "val_lm_nll": 11.752086936426526,
+              "val_balanced_nll": 6.556378878579237
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.7222155332565308,
+              "loss_ce": 1.423488974571228,
+              "loss_kl": 1.1943647861480713,
+              "loss_hid": 0.3030064105987549,
+              "val_task_nll": 1.2009413967048543,
+              "val_lm_nll": 12.005950694775763,
+              "val_balanced_nll": 6.603446045740308
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.6357771158218384,
+              "loss_ce": 1.293596863746643,
+              "loss_kl": 1.1354594230651855,
+              "loss_hid": 0.3566865921020508,
+              "val_task_nll": 1.1582982067494665,
+              "val_lm_nll": 12.028421696087786,
+              "val_balanced_nll": 6.593359951418626
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.6123974323272705,
+              "loss_ce": 0.9308977127075195,
+              "loss_kl": 1.4069180488586426,
+              "loss_hid": 0.4194159507751465,
+              "val_task_nll": 1.2284506911223154,
+              "val_lm_nll": 12.148706986521946,
+              "val_balanced_nll": 6.688578838822131
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.3348747491836548,
+              "loss_ce": 1.081931471824646,
+              "loss_kl": 0.8673769235610962,
+              "loss_hid": 0.330579549074173,
+              "val_task_nll": 1.164537102115312,
+              "val_lm_nll": 12.213481408039122,
+              "val_balanced_nll": 6.689009255077217
+            }
+          ]
+        }
+      ]
+    },
+    "arm4_magnitude_ticket_kd": {
+      "student_params": 13708992,
+      "heldout_test_nll": {
+        "mean": 8.043760352538676,
+        "std": 0.2197639183784159,
+        "min": 7.811642703421042,
+        "max": 8.248629241544673,
+        "per_seed": [
+          8.071009112650312,
+          7.811642703421042,
+          8.248629241544673
+        ]
+      },
+      "heldout_teacher_kl": {
+        "mean": 5.532649108179958,
+        "std": 0.1846108347304657,
+        "min": 5.364728259360706,
+        "max": 5.73033332824707,
+        "per_seed": [
+          5.502885736932098,
+          5.364728259360706,
+          5.73033332824707
+        ]
+      },
+      "heldout_task_nll": {
+        "mean": 1.33728212956192,
+        "std": 0.06119432945814167,
+        "min": 1.2701923135332587,
+        "max": 1.3900354575206884,
+        "per_seed": [
+          1.3516186176318128,
+          1.2701923135332587,
+          1.3900354575206884
+        ]
+      },
+      "heldout_task_kl": {
+        "mean": 0.55310651288025,
+        "std": 0.02800028220702382,
+        "min": 0.5274906429634275,
+        "max": 0.5829991254761321,
+        "per_seed": [
+          0.5488297702011904,
+          0.5829991254761321,
+          0.5274906429634275
+        ]
+      },
+      "heldout_lm_nll": {
+        "mean": 10.28633864896989,
+        "std": 0.27289077779038523,
+        "min": 9.999037366283677,
+        "max": 10.542073438738115,
+        "per_seed": [
+          10.317905141887877,
+          9.999037366283677,
+          10.542073438738115
+        ]
+      },
+      "heldout_lm_kl": {
+        "mean": 7.197757646386358,
+        "std": 0.2553721880075768,
+        "min": 6.96368998241878,
+        "max": 7.47011115169374,
+        "per_seed": [
+          7.159471805046553,
+          6.96368998241878,
+          7.47011115169374
+        ]
+      },
+      "heldout_pass_at_1": {
+        "mean": 0.21180555555555555,
+        "std": 0.04209845712841022,
+        "min": 0.16666666666666666,
+        "max": 0.25,
+        "per_seed": [
+          0.21875,
+          0.25,
+          0.16666666666666666
+        ]
+      },
+      "heldout_format_ok_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "heldout_non_empty_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "train_wall_seconds": {
+        "mean": 159.05375741666407,
+        "std": 150.5126911821468,
+        "min": 58.385637666993716,
+        "max": 332.0805939999991,
+        "per_seed": [
+          332.0805939999991,
+          58.385637666993716,
+          86.69504058299935
+        ]
+      },
+      "per_seed_runs": [
+        {
+          "seed": 0,
+          "steps_executed": 1200,
+          "train_wall_seconds": 332.0805939999991,
+          "best_val_balanced_nll": 5.7728946969420685,
+          "heldout_test_nll": 8.071009112650312,
+          "heldout_teacher_kl": 5.502885736932098,
+          "heldout_task_nll": 1.3516186176318128,
+          "heldout_task_kl": 0.5488297702011904,
+          "heldout_lm_nll": 10.317905141887877,
+          "heldout_lm_kl": 7.159471805046553,
+          "heldout_pass_at_1": 0.21875,
+          "heldout_correct_count": 21,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.5535051822662354,
+              "loss_ce": 2.887962579727173,
+              "loss_kl": 2.199805736541748,
+              "loss_hid": 1.0016884803771973,
+              "val_task_nll": 1.4088861406637183,
+              "val_lm_nll": 10.136903253220419,
+              "val_balanced_nll": 5.7728946969420685
+            },
+            {
+              "step": 300.0,
+              "total_loss": 3.9603686332702637,
+              "loss_ce": 3.2813022136688232,
+              "loss_kl": 2.645933151245117,
+              "loss_hid": 0.80805504322052,
+              "val_task_nll": 1.3843084999118083,
+              "val_lm_nll": 10.87285454437023,
+              "val_balanced_nll": 6.128581522141019
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.2570955753326416,
+              "loss_ce": 2.110328435897827,
+              "loss_kl": 1.2212927341461182,
+              "loss_hid": 0.5162456035614014,
+              "val_task_nll": 1.4192759980189118,
+              "val_lm_nll": 11.09016653745229,
+              "val_balanced_nll": 6.254721267735601
+            },
+            {
+              "step": 600.0,
+              "total_loss": 2.268390655517578,
+              "loss_ce": 1.637086272239685,
+              "loss_kl": 1.6997143030166626,
+              "loss_hid": 0.5326204895973206,
+              "val_task_nll": 1.2993529231537806,
+              "val_lm_nll": 11.515900077528626,
+              "val_balanced_nll": 6.407626500341203
+            },
+            {
+              "step": 750.0,
+              "total_loss": 2.054694414138794,
+              "loss_ce": 1.3033512830734253,
+              "loss_kl": 1.6825051307678223,
+              "loss_hid": 0.5263610482215881,
+              "val_task_nll": 1.309844096851769,
+              "val_lm_nll": 11.861966990696565,
+              "val_balanced_nll": 6.585905543774167
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.531010627746582,
+              "loss_ce": 1.3069361448287964,
+              "loss_kl": 0.9791691303253174,
+              "loss_hid": 0.31869450211524963,
+              "val_task_nll": 1.2633383998786825,
+              "val_lm_nll": 11.969137643129772,
+              "val_balanced_nll": 6.616238021504227
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.4361774921417236,
+              "loss_ce": 0.9932571649551392,
+              "loss_kl": 1.09129798412323,
+              "loss_hid": 0.3708886504173279,
+              "val_task_nll": 1.2242912594967477,
+              "val_lm_nll": 12.064519471612595,
+              "val_balanced_nll": 6.644405365554672
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.4684810638427734,
+              "loss_ce": 1.3992063999176025,
+              "loss_kl": 0.8075867891311646,
+              "loss_hid": 0.28881028294563293,
+              "val_task_nll": 1.162581926925592,
+              "val_lm_nll": 12.144424648139314,
+              "val_balanced_nll": 6.653503287532453
+            }
+          ]
+        },
+        {
+          "seed": 1,
+          "steps_executed": 1200,
+          "train_wall_seconds": 58.385637666993716,
+          "best_val_balanced_nll": 5.63632380957,
+          "heldout_test_nll": 7.811642703421042,
+          "heldout_teacher_kl": 5.364728259360706,
+          "heldout_task_nll": 1.2701923135332587,
+          "heldout_task_kl": 0.5829991254761321,
+          "heldout_lm_nll": 9.999037366283677,
+          "heldout_lm_kl": 6.96368998241878,
+          "heldout_pass_at_1": 0.25,
+          "heldout_correct_count": 24,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.2845027446746826,
+              "loss_ce": 2.8798747062683105,
+              "loss_kl": 1.9147486686706543,
+              "loss_hid": 0.8154568076133728,
+              "val_task_nll": 1.368531147288856,
+              "val_lm_nll": 9.904116471851145,
+              "val_balanced_nll": 5.63632380957
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.7470643520355225,
+              "loss_ce": 2.3497068881988525,
+              "loss_kl": 1.7150791883468628,
+              "loss_hid": 0.6163849234580994,
+              "val_task_nll": 1.2440513913326852,
+              "val_lm_nll": 10.883766698473282,
+              "val_balanced_nll": 6.063909044902983
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.0658599138259888,
+              "loss_ce": 1.1454663276672363,
+              "loss_kl": 0.3181193768978119,
+              "loss_hid": 0.37541693449020386,
+              "val_task_nll": 1.291214762280166,
+              "val_lm_nll": 11.367801392533398,
+              "val_balanced_nll": 6.329508077406782
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.854667067527771,
+              "loss_ce": 1.1829681396484375,
+              "loss_kl": 1.539721131324768,
+              "loss_hid": 0.4421069622039795,
+              "val_task_nll": 1.2980247027023248,
+              "val_lm_nll": 11.947071430701335,
+              "val_balanced_nll": 6.62254806670183
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.6959083080291748,
+              "loss_ce": 0.8710803985595703,
+              "loss_kl": 1.5588769912719727,
+              "loss_hid": 0.4758678674697876,
+              "val_task_nll": 1.1808690310574839,
+              "val_lm_nll": 12.14613698711832,
+              "val_balanced_nll": 6.6635030090879015
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.369222640991211,
+              "loss_ce": 1.0971702337265015,
+              "loss_kl": 0.8721094727516174,
+              "loss_hid": 0.37530946731567383,
+              "val_task_nll": 1.1894564187474188,
+              "val_lm_nll": 12.079037825023855,
+              "val_balanced_nll": 6.634247121885637
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.3955503702163696,
+              "loss_ce": 0.7362013459205627,
+              "loss_kl": 1.2395813465118408,
+              "loss_hid": 0.42016148567199707,
+              "val_task_nll": 1.1627806272800798,
+              "val_lm_nll": 12.173347671159352,
+              "val_balanced_nll": 6.668064149219716
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.4703394174575806,
+              "loss_ce": 0.8744450211524963,
+              "loss_kl": 1.1711088418960571,
+              "loss_hid": 0.48601412773132324,
+              "val_task_nll": 1.1630642088499363,
+              "val_lm_nll": 12.209935964336832,
+              "val_balanced_nll": 6.686500086593385
+            }
+          ]
+        },
+        {
+          "seed": 2,
+          "steps_executed": 1200,
+          "train_wall_seconds": 86.69504058299935,
+          "best_val_balanced_nll": 5.9603957084006405,
+          "heldout_test_nll": 8.248629241544673,
+          "heldout_teacher_kl": 5.73033332824707,
+          "heldout_task_nll": 1.3900354575206884,
+          "heldout_task_kl": 0.5274906429634275,
+          "heldout_lm_nll": 10.542073438738115,
+          "heldout_lm_kl": 7.47011115169374,
+          "heldout_pass_at_1": 0.16666666666666666,
+          "heldout_correct_count": 16,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 2.507558822631836,
+              "loss_ce": 2.0521960258483887,
+              "loss_kl": 1.3032299280166626,
+              "loss_hid": 0.9886065125465393,
+              "val_task_nll": 1.3865319642726546,
+              "val_lm_nll": 10.534259452528627,
+              "val_balanced_nll": 5.9603957084006405
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.584540605545044,
+              "loss_ce": 2.193509101867676,
+              "loss_kl": 1.5289164781570435,
+              "loss_hid": 0.7021703720092773,
+              "val_task_nll": 1.3936762200578194,
+              "val_lm_nll": 10.895399719704198,
+              "val_balanced_nll": 6.144537969881009
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.699829339981079,
+              "loss_ce": 2.247568130493164,
+              "loss_kl": 1.76975417137146,
+              "loss_hid": 0.5788716673851013,
+              "val_task_nll": 1.2777389660805858,
+              "val_lm_nll": 11.584640386450381,
+              "val_balanced_nll": 6.431189676265483
+            },
+            {
+              "step": 600.0,
+              "total_loss": 2.1128926277160645,
+              "loss_ce": 1.57778799533844,
+              "loss_kl": 1.474636435508728,
+              "loss_hid": 0.5628756284713745,
+              "val_task_nll": 1.2649458998625498,
+              "val_lm_nll": 12.010643413048664,
+              "val_balanced_nll": 6.637794656455607
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.7203636169433594,
+              "loss_ce": 1.4086743593215942,
+              "loss_kl": 1.1892000436782837,
+              "loss_hid": 0.32327789068222046,
+              "val_task_nll": 1.2912084604675025,
+              "val_lm_nll": 12.162181685353053,
+              "val_balanced_nll": 6.726695072910278
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.7881836891174316,
+              "loss_ce": 1.409374475479126,
+              "loss_kl": 1.2232686281204224,
+              "loss_hid": 0.4171954393386841,
+              "val_task_nll": 1.2039179360814032,
+              "val_lm_nll": 12.317287019918894,
+              "val_balanced_nll": 6.760602478000148
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.6711342334747314,
+              "loss_ce": 0.9233123064041138,
+              "loss_kl": 1.4334485530853271,
+              "loss_hid": 0.5141554474830627,
+              "val_task_nll": 1.2303821714964207,
+              "val_lm_nll": 12.369500685830152,
+              "val_balanced_nll": 6.799941428663287
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.4126056432724,
+              "loss_ce": 1.1793981790542603,
+              "loss_kl": 0.8552242517471313,
+              "loss_hid": 0.3836643099784851,
+              "val_task_nll": 1.170805422745087,
+              "val_lm_nll": 12.439375596374045,
+              "val_balanced_nll": 6.805090509559566
+            }
+          ]
+        }
+      ]
+    },
+    "arm5_balanced_neural_ticket_kd": {
+      "student_params": 13708992,
+      "heldout_test_nll": {
+        "mean": 8.264313195682384,
+        "std": 0.3133139410907126,
+        "min": 7.957511226808091,
+        "max": 8.583756462695197,
+        "per_seed": [
+          8.251671897543865,
+          7.957511226808091,
+          8.583756462695197
+        ]
+      },
+      "heldout_teacher_kl": {
+        "mean": 5.723388138783894,
+        "std": 0.29400379659348236,
+        "min": 5.4399057170840734,
+        "max": 6.026890036612395,
+        "per_seed": [
+          5.703368662655212,
+          5.4399057170840734,
+          6.026890036612395
+        ]
+      },
+      "heldout_task_nll": {
+        "mean": 1.4493554463318739,
+        "std": 0.02204017179753614,
+        "min": 1.42570021932159,
+        "max": 1.4693127492027824,
+        "per_seed": [
+          1.4530533704712492,
+          1.4693127492027824,
+          1.42570021932159
+        ]
+      },
+      "heldout_task_kl": {
+        "mean": 0.5753316472491947,
+        "std": 0.05718116430986383,
+        "min": 0.5141118126457901,
+        "max": 0.627360818510372,
+        "per_seed": [
+          0.627360818510372,
+          0.584522310591422,
+          0.5141118126457901
+        ]
+      },
+      "heldout_lm_nll": {
+        "mean": 10.5431659454652,
+        "std": 0.4254084861599142,
+        "min": 10.127098990317947,
+        "max": 10.977337868958003,
+        "per_seed": [
+          10.52506097711965,
+          10.127098990317947,
+          10.977337868958003
+        ]
+      },
+      "heldout_lm_kl": {
+        "mean": 7.44484601471705,
+        "std": 0.4052100396151451,
+        "min": 7.0634966818541995,
+        "max": 7.870307160632924,
+        "per_seed": [
+          7.400734201664025,
+          7.0634966818541995,
+          7.870307160632924
+        ]
+      },
+      "heldout_pass_at_1": {
+        "mean": 0.2013888888888889,
+        "std": 0.006014065304058612,
+        "min": 0.19791666666666666,
+        "max": 0.20833333333333334,
+        "per_seed": [
+          0.20833333333333334,
+          0.19791666666666666,
+          0.19791666666666666
+        ]
+      },
+      "heldout_format_ok_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "heldout_non_empty_rate": {
+        "mean": 1.0,
+        "std": 0.0,
+        "min": 1.0,
+        "max": 1.0,
+        "per_seed": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "train_wall_seconds": {
+        "mean": 167.1602063750009,
+        "std": 166.3373965292389,
+        "min": 58.55693662499834,
+        "max": 358.65559779100295,
+        "per_seed": [
+          358.65559779100295,
+          58.55693662499834,
+          84.26808470900141
+        ]
+      },
+      "per_seed_runs": [
+        {
+          "seed": 0,
+          "steps_executed": 1200,
+          "train_wall_seconds": 358.65559779100295,
+          "best_val_balanced_nll": 6.006403731902132,
+          "heldout_test_nll": 8.251671897543865,
+          "heldout_teacher_kl": 5.703368662655212,
+          "heldout_task_nll": 1.4530533704712492,
+          "heldout_task_kl": 0.627360818510372,
+          "heldout_lm_nll": 10.52506097711965,
+          "heldout_lm_kl": 7.400734201664025,
+          "heldout_pass_at_1": 0.20833333333333334,
+          "heldout_correct_count": 20,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.267343282699585,
+              "loss_ce": 2.712998151779175,
+              "loss_kl": 2.0715293884277344,
+              "loss_hid": 0.7932534217834473,
+              "val_task_nll": 1.52386051127564,
+              "val_lm_nll": 10.488946952528625,
+              "val_balanced_nll": 6.006403731902132
+            },
+            {
+              "step": 300.0,
+              "total_loss": 3.7193775177001953,
+              "loss_ce": 3.018815517425537,
+              "loss_kl": 2.6287779808044434,
+              "loss_hid": 0.6616427898406982,
+              "val_task_nll": 1.3362667907177088,
+              "val_lm_nll": 11.161841006679388,
+              "val_balanced_nll": 6.249053898698548
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.280491828918457,
+              "loss_ce": 2.138972282409668,
+              "loss_kl": 1.2737648487091064,
+              "loss_hid": 0.46569928526878357,
+              "val_task_nll": 1.6385571147901896,
+              "val_lm_nll": 11.2171822817271,
+              "val_balanced_nll": 6.427869698258645
+            },
+            {
+              "step": 600.0,
+              "total_loss": 2.0530917644500732,
+              "loss_ce": 1.4358651638031006,
+              "loss_kl": 1.6354960203170776,
+              "loss_hid": 0.42054975032806396,
+              "val_task_nll": 1.3494556107710112,
+              "val_lm_nll": 11.658055895157442,
+              "val_balanced_nll": 6.503755752964227
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.952836275100708,
+              "loss_ce": 1.242072343826294,
+              "loss_kl": 1.6671416759490967,
+              "loss_hid": 0.414615660905838,
+              "val_task_nll": 1.423105097027077,
+              "val_lm_nll": 11.892033933683207,
+              "val_balanced_nll": 6.657569515355142
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.461008906364441,
+              "loss_ce": 1.2649768590927124,
+              "loss_kl": 0.9529188275337219,
+              "loss_hid": 0.2605428397655487,
+              "val_task_nll": 1.2450521023788117,
+              "val_lm_nll": 11.961044847328244,
+              "val_balanced_nll": 6.603048474853528
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.3415138721466064,
+              "loss_ce": 0.8879381418228149,
+              "loss_kl": 1.1011500358581543,
+              "loss_hid": 0.296121746301651,
+              "val_task_nll": 1.245182675937199,
+              "val_lm_nll": 12.146846672232824,
+              "val_balanced_nll": 6.696014674085012
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.4094419479370117,
+              "loss_ce": 1.3490365743637085,
+              "loss_kl": 0.7969803214073181,
+              "loss_hid": 0.24366360902786255,
+              "val_task_nll": 1.1554555514835576,
+              "val_lm_nll": 12.220692688454198,
+              "val_balanced_nll": 6.688074119968878
+            }
+          ]
+        },
+        {
+          "seed": 1,
+          "steps_executed": 1200,
+          "train_wall_seconds": 58.55693662499834,
+          "best_val_balanced_nll": 5.770339202855204,
+          "heldout_test_nll": 7.957511226808091,
+          "heldout_teacher_kl": 5.4399057170840734,
+          "heldout_task_nll": 1.4693127492027824,
+          "heldout_task_kl": 0.584522310591422,
+          "heldout_lm_nll": 10.127098990317947,
+          "heldout_lm_kl": 7.0634966818541995,
+          "heldout_pass_at_1": 0.19791666666666666,
+          "heldout_correct_count": 19,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 3.247554063796997,
+              "loss_ce": 2.913405179977417,
+              "loss_kl": 1.9339070320129395,
+              "loss_hid": 0.6783334016799927,
+              "val_task_nll": 1.460461251010979,
+              "val_lm_nll": 10.080217154699428,
+              "val_balanced_nll": 5.770339202855204
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.607891798019409,
+              "loss_ce": 2.2173399925231934,
+              "loss_kl": 1.7327800989151,
+              "loss_hid": 0.4756394028663635,
+              "val_task_nll": 1.2817790833863918,
+              "val_lm_nll": 11.046070640505725,
+              "val_balanced_nll": 6.163924861946058
+            },
+            {
+              "step": 450.0,
+              "total_loss": 1.0275319814682007,
+              "loss_ce": 1.1472582817077637,
+              "loss_kl": 0.31063029170036316,
+              "loss_hid": 0.30559760332107544,
+              "val_task_nll": 1.2551356076143911,
+              "val_lm_nll": 11.660384363072518,
+              "val_balanced_nll": 6.457759985343455
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.6364176273345947,
+              "loss_ce": 1.0746716260910034,
+              "loss_kl": 1.3866393566131592,
+              "loss_hid": 0.31926199793815613,
+              "val_task_nll": 1.2613224416052193,
+              "val_lm_nll": 12.072929836593511,
+              "val_balanced_nll": 6.6671261390993655
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.490372896194458,
+              "loss_ce": 0.8031143546104431,
+              "loss_kl": 1.4097919464111328,
+              "loss_hid": 0.32525816559791565,
+              "val_task_nll": 1.164102344260867,
+              "val_lm_nll": 11.994852546517176,
+              "val_balanced_nll": 6.5794774453890215
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.3112396001815796,
+              "loss_ce": 1.0726181268692017,
+              "loss_kl": 0.878616988658905,
+              "loss_hid": 0.28099697828292847,
+              "val_task_nll": 1.180803324157446,
+              "val_lm_nll": 12.1244088442271,
+              "val_balanced_nll": 6.652606084192273
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.2955936193466187,
+              "loss_ce": 0.6949924230575562,
+              "loss_kl": 1.2217893600463867,
+              "loss_hid": 0.291049063205719,
+              "val_task_nll": 1.1404367018376154,
+              "val_lm_nll": 12.20578594644561,
+              "val_balanced_nll": 6.673111324141613
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.3359452486038208,
+              "loss_ce": 0.8105854988098145,
+              "loss_kl": 1.1487103700637817,
+              "loss_hid": 0.32073524594306946,
+              "val_task_nll": 1.1413261648841893,
+              "val_lm_nll": 12.28613542163645,
+              "val_balanced_nll": 6.71373079326032
+            }
+          ]
+        },
+        {
+          "seed": 2,
+          "steps_executed": 1200,
+          "train_wall_seconds": 84.26808470900141,
+          "best_val_balanced_nll": 6.18659479255598,
+          "heldout_test_nll": 8.583756462695197,
+          "heldout_teacher_kl": 6.026890036612395,
+          "heldout_task_nll": 1.42570021932159,
+          "heldout_task_kl": 0.5141118126457901,
+          "heldout_lm_nll": 10.977337868958003,
+          "heldout_lm_kl": 7.870307160632924,
+          "heldout_pass_at_1": 0.19791666666666666,
+          "heldout_correct_count": 19,
+          "heldout_format_ok_rate": 1.0,
+          "heldout_non_empty_rate": 1.0,
+          "loss_history": [
+            {
+              "step": 150.0,
+              "total_loss": 2.4005043506622314,
+              "loss_ce": 2.1589269638061523,
+              "loss_kl": 1.2102971076965332,
+              "loss_hid": 0.7579399347305298,
+              "val_task_nll": 1.4840931661328556,
+              "val_lm_nll": 11.583907219107825,
+              "val_balanced_nll": 6.53400019262034
+            },
+            {
+              "step": 300.0,
+              "total_loss": 2.3396270275115967,
+              "loss_ce": 2.1044397354125977,
+              "loss_kl": 1.4200265407562256,
+              "loss_hid": 0.4498944878578186,
+              "val_task_nll": 1.4884090507608154,
+              "val_lm_nll": 10.884780534351146,
+              "val_balanced_nll": 6.18659479255598
+            },
+            {
+              "step": 450.0,
+              "total_loss": 2.3656768798828125,
+              "loss_ce": 1.9827144145965576,
+              "loss_kl": 1.6519262790679932,
+              "loss_hid": 0.3697850704193115,
+              "val_task_nll": 1.1441097847690667,
+              "val_lm_nll": 11.460349326097328,
+              "val_balanced_nll": 6.302229555433197
+            },
+            {
+              "step": 600.0,
+              "total_loss": 1.8353049755096436,
+              "loss_ce": 1.3868496417999268,
+              "loss_kl": 1.3526345491409302,
+              "loss_hid": 0.3832288384437561,
+              "val_task_nll": 1.2078215813321689,
+              "val_lm_nll": 11.741748792342557,
+              "val_balanced_nll": 6.474785186837363
+            },
+            {
+              "step": 750.0,
+              "total_loss": 1.5350308418273926,
+              "loss_ce": 1.2476955652236938,
+              "loss_kl": 1.124370813369751,
+              "loss_hid": 0.2235817313194275,
+              "val_task_nll": 1.2198889476087125,
+              "val_lm_nll": 11.968744036259542,
+              "val_balanced_nll": 6.594316491934127
+            },
+            {
+              "step": 900.0,
+              "total_loss": 1.4447320699691772,
+              "loss_ce": 1.1923621892929077,
+              "loss_kl": 0.9919271469116211,
+              "loss_hid": 0.2683170437812805,
+              "val_task_nll": 1.1495516268692352,
+              "val_lm_nll": 12.087029609971374,
+              "val_balanced_nll": 6.618290618420304
+            },
+            {
+              "step": 1050.0,
+              "total_loss": 1.4557691812515259,
+              "loss_ce": 0.8718058466911316,
+              "loss_kl": 1.2804335355758667,
+              "loss_hid": 0.32885095477104187,
+              "val_task_nll": 1.1855718301781473,
+              "val_lm_nll": 12.223812470181297,
+              "val_balanced_nll": 6.7046921501797225
+            },
+            {
+              "step": 1200.0,
+              "total_loss": 1.216705083847046,
+              "loss_ce": 1.025375247001648,
+              "loss_kl": 0.7999961972236633,
+              "loss_hid": 0.24296414852142334,
+              "val_task_nll": 1.1558427684632693,
+              "val_lm_nll": 12.295708343272901,
+              "val_balanced_nll": 6.725775555868085
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "standalone_student_v2_audit": {
+    "teacher_loaded": false,
+    "artifact_dir": "/Users/meow233/Desktop/ai/THOR_EDIT_EXP-main/runs/overnight_scaleup/exported_student_v2",
+    "exported_files": [
+      "student_config.json",
+      "student_model.pt",
+      "ticket_path.pt",
+      "ticket_path_summary.json"
+    ],
+    "student_params": 13708992,
+    "student_checkpoint_mb": 52.31,
+    "ticket_artifact_kb": 83.82,
+    "ticket_method": "balanced_neural_ticket_tracer",
+    "ticket_actual_keep_ratio": 0.25,
+    "heldout_pass_at_1": 0.20833333333333334,
+    "heldout_correct_count": 20,
+    "heldout_total": 96,
+    "heldout_format_ok_rate": 1.0,
+    "heldout_non_empty_rate": 1.0,
+    "student_standalone_tok_per_sec": 168.78,
+    "teacher_tok_per_sec": 5.95,
+    "speedup_vs_teacher": 28.35,
+    "showcase_samples": [
+      {
+        "id": "tc-bool-test-0280",
+        "domain": "bool",
+        "prompt": "Evaluate the boolean rule: ((NOT Q) OR S) AND (P XOR R).\nGiven P=FALSE, Q=FALSE, R=FALSE, S=TRUE.\nReply with ONLY TRUE or FALSE.",
+        "gold_answer": "FALSE",
+        "generated_text": "FALSE",
+        "raw_token_ids": [
+          29362,
+          248046
+        ],
+        "correct": true,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-fsm-test-0299",
+        "domain": "fsm",
+        "prompt": "State cycle: A -> B -> C -> D -> A.\nRule: signal 1 moves +2 steps; signal 0 moves +3 steps.\nStart at D. Apply signals [0, 1, 0] in order.\nReply with ONLY the final state letter (A, B, C, or D).",
+        "gold_answer": "D",
+        "generated_text": "D",
+        "raw_token_ids": [
+          35,
+          248046
+        ],
+        "correct": true,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-fsm-test-0300",
+        "domain": "fsm",
+        "prompt": "State cycle: A -> B -> C -> D -> A.\nRule: signal 1 moves +2 steps; signal 0 moves +3 steps.\nStart at A. Apply signals [1, 1, 0] in order.\nReply with ONLY the final state letter (A, B, C, or D).",
+        "gold_answer": "D",
+        "generated_text": "D",
+        "raw_token_ids": [
+          35,
+          248046
+        ],
+        "correct": true,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-bool-test-0282",
+        "domain": "bool",
+        "prompt": "Evaluate the boolean rule: ((NOT Q) OR S) AND (P XOR R).\nGiven P=FALSE, Q=TRUE, R=FALSE, S=TRUE.\nReply with ONLY TRUE or FALSE.",
+        "gold_answer": "FALSE",
+        "generated_text": "FALSE",
+        "raw_token_ids": [
+          29362,
+          248046
+        ],
+        "correct": true,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-arith-test-2002",
+        "domain": "arith",
+        "prompt": "What is 28 % 6? Reply with ONLY the integer.",
+        "gold_answer": "4",
+        "generated_text": "16",
+        "raw_token_ids": [
+          16,
+          21,
+          248046
+        ],
+        "correct": false,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-code-test-2000",
+        "domain": "code",
+        "prompt": "Trace the Python code and reply with ONLY the final integer x:\nx = 29\nx = x + 4",
+        "gold_answer": "33",
+        "generated_text": "16",
+        "raw_token_ids": [
+          16,
+          21,
+          248046
+        ],
+        "correct": false,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-arith-test-2006",
+        "domain": "arith",
+        "prompt": "What is 41 % 7? Reply with ONLY the integer.",
+        "gold_answer": "6",
+        "generated_text": "16",
+        "raw_token_ids": [
+          16,
+          21,
+          248046
+        ],
+        "correct": false,
+        "format_ok": true,
+        "non_empty": true
+      },
+      {
+        "id": "tc-code-test-2001",
+        "domain": "code",
+        "prompt": "Trace the Python code and reply with ONLY the final integer x:\nx = 11\ny = 11\nx = x - y",
+        "gold_answer": "0",
+        "generated_text": "16",
+        "raw_token_ids": [
+          16,
+          21,
+          248046
+        ],
+        "correct": false,
+        "format_ok": true,
+        "non_empty": true
+      }
+    ]
+  },
+  "litmus_verdicts": {
+    "stage_a": {
+      "balanced_neural_vs_random_25": {
+        "overall_kl": {
+          "verdict": "win",
+          "mean_delta": -0.6204665431359035,
+          "per_seed_delta": [
+            -0.45737939428830093,
+            -0.9488849464334955,
+            -0.4551352886859142
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "task_kl": {
+          "verdict": "win",
+          "mean_delta": -0.4846624270622953,
+          "per_seed_delta": [
+            -0.3090239291507486,
+            -0.7465726865976343,
+            -0.3983906654385029
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "lm_kl": {
+          "verdict": "win",
+          "mean_delta": -0.6658780621399152,
+          "per_seed_delta": [
+            -0.5069879571155966,
+            -1.0165361141440608,
+            -0.47411011516008816
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        }
+      },
+      "balanced_neural_vs_magnitude_25": {
+        "overall_kl": {
+          "verdict": "win",
+          "mean_delta": -0.946572019977411,
+          "per_seed_delta": [
+            -0.9575613733566855,
+            -0.9325627674682689,
+            -0.9495919191072786
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "task_kl": {
+          "verdict": "win",
+          "mean_delta": -0.5168694927229136,
+          "per_seed_delta": [
+            -0.5165872729220097,
+            -0.5152957812304746,
+            -0.5187254240162564
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "lm_kl": {
+          "verdict": "win",
+          "mean_delta": -1.0902601867772508,
+          "per_seed_delta": [
+            -1.1050186399045723,
+            -1.0720926154812238,
+            -1.0936693049459563
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        }
+      }
+    },
+    "stage_b": {
+      "arm5_vs_arm1_scratch_ce": {
+        "heldout_pass_at_1": {
+          "verdict": "win",
+          "mean_delta": 0.013888888888888895,
+          "per_seed_delta": [
+            0.010416666666666685,
+            0.0,
+            0.03125
+          ],
+          "wins": 2,
+          "ties": 1,
+          "losses": 0,
+          "lower_is_better": false
+        },
+        "heldout_test_nll": {
+          "verdict": "win",
+          "mean_delta": -2.2371375959068653,
+          "per_seed_delta": [
+            -2.3504902348099286,
+            -2.1711668843611402,
+            -2.1897556685495267
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "heldout_task_nll": {
+          "verdict": "win",
+          "mean_delta": -0.08615471476815517,
+          "per_seed_delta": [
+            -0.14732895982208993,
+            -0.057077796538294256,
+            -0.054057387944081325
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "heldout_lm_nll": {
+          "verdict": "win",
+          "mean_delta": -2.956404454734549,
+          "per_seed_delta": [
+            -3.087205019314581,
+            -2.878096832904122,
+            -2.903911511984944
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        },
+        "heldout_teacher_kl": {
+          "verdict": "win",
+          "mean_delta": -2.7536934930374013,
+          "per_seed_delta": [
+            -2.8929525656258406,
+            -2.645104594015452,
+            -2.7230233194709115
+          ],
+          "wins": 3,
+          "ties": 0,
+          "losses": 0,
+          "lower_is_better": true
+        }
+      },
+      "arm5_vs_arm2_full_kd_fitnets": {
+        "heldout_pass_at_1": {
+          "verdict": "loss",
+          "mean_delta": -0.0069444444444444475,
+          "per_seed_delta": [
+            0.0,
+            0.010416666666666657,
+            -0.03125
+          ],
+          "wins": 1,
+          "ties": 1,
+          "losses": 1,
+          "lower_is_better": false
+        },
+        "heldout_test_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.12600537207234316,
+          "per_seed_delta": [
+            -0.014432046305820734,
+            -0.1391559066228787,
+            0.5316040691457289
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        },
+        "heldout_task_nll": {
+          "verdict": "win",
+          "mean_delta": -0.02060921836238346,
+          "per_seed_delta": [
+            -0.05502039109361134,
+            -0.11247054547495194,
+            0.10566328148141291
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        },
+        "heldout_lm_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.17503180405606145,
+          "per_seed_delta": [
+            -0.0008597154813791974,
+            -0.1480792207309829,
+            0.6740343483805464
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        },
+        "heldout_teacher_kl": {
+          "verdict": "loss",
+          "mean_delta": 0.11588687020828115,
+          "per_seed_delta": [
+            -0.01401896035019945,
+            -0.10254949628598897,
+            0.46422906726103186
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        }
+      },
+      "arm5_vs_arm3_random_ticket_kd": {
+        "heldout_pass_at_1": {
+          "verdict": "loss",
+          "mean_delta": -0.024305555555555563,
+          "per_seed_delta": [
+            -0.03125,
+            -0.010416666666666685,
+            -0.03125
+          ],
+          "wins": 0,
+          "ties": 0,
+          "losses": 3,
+          "lower_is_better": false
+        },
+        "heldout_test_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.10966681678995549,
+          "per_seed_delta": [
+            -0.04096945447763112,
+            -0.1464039265684729,
+            0.5163738314159705
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        },
+        "heldout_task_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.14727360151390326,
+          "per_seed_delta": [
+            0.36849988241331255,
+            -0.0005051129237170215,
+            0.07382603505211427
+          ],
+          "wins": 1,
+          "ties": 0,
+          "losses": 2,
+          "lower_is_better": true
+        },
+        "heldout_lm_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.0970914894099965,
+          "per_seed_delta": [
+            -0.17789184763767807,
+            -0.19519101005348816,
+            0.6643573259211557
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        },
+        "heldout_teacher_kl": {
+          "verdict": "loss",
+          "mean_delta": 0.09166472994516688,
+          "per_seed_delta": [
+            -0.09726556406451525,
+            -0.14848649983168194,
+            0.5207462537316978
+          ],
+          "wins": 2,
+          "ties": 0,
+          "losses": 1,
+          "lower_is_better": true
+        }
+      },
+      "arm5_vs_arm4_magnitude_ticket_kd": {
+        "heldout_pass_at_1": {
+          "verdict": "loss",
+          "mean_delta": -0.010416666666666666,
+          "per_seed_delta": [
+            -0.010416666666666657,
+            -0.05208333333333334,
+            0.03125
+          ],
+          "wins": 1,
+          "ties": 0,
+          "losses": 2,
+          "lower_is_better": false
+        },
+        "heldout_test_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.22055284314370827,
+          "per_seed_delta": [
+            0.1806627848935527,
+            0.14586852338704848,
+            0.3351272211505236
+          ],
+          "wins": 0,
+          "ties": 0,
+          "losses": 3,
+          "lower_is_better": true
+        },
+        "heldout_task_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.11207331676995391,
+          "per_seed_delta": [
+            0.10143475283943637,
+            0.19912043566952375,
+            0.03566476180090161
+          ],
+          "wins": 0,
+          "ties": 0,
+          "losses": 3,
+          "lower_is_better": true
+        },
+        "heldout_lm_nll": {
+          "verdict": "loss",
+          "mean_delta": 0.2568272964953107,
+          "per_seed_delta": [
+            0.20715583523177372,
+            0.12806162403427024,
+            0.43526443021988825
+          ],
+          "wins": 0,
+          "ties": 0,
+          "losses": 3,
+          "lower_is_better": true
+        },
+        "heldout_teacher_kl": {
+          "verdict": "loss",
+          "mean_delta": 0.19073903060393546,
+          "per_seed_delta": [
+            0.2004829257231142,
+            0.0751774577233677,
+            0.29655670836532444
+          ],
+          "wins": 0,
+          "ties": 0,
+          "losses": 3,
+          "lower_is_better": true
+        }
+      }
+    }
+  },
+  "total_wall_seconds": 2984.503451124998
+}

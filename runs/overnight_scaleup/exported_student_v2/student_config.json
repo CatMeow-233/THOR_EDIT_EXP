@@ -1,0 +1,28 @@
+{
+  "model_class": "CompactStudentLM",
+  "param_count": 13708992,
+  "config": {
+    "vocab_size": 248320,
+    "d_emb": 48,
+    "d_model": 192,
+    "num_layers": 4,
+    "num_heads": 6,
+    "mlp_dim": 512,
+    "max_seq_len": 512,
+    "rope_theta": 10000.0,
+    "rms_norm_eps": 1e-06,
+    "eos_token_id": 248046,
+    "pad_token_id": 248044,
+    "stop_token_ids": [
+      248044,
+      248046
+    ],
+    "tokenizer_path": "/Users/meow233/.cache/huggingface/hub/models--Qwen--Qwen3.5-0.8B/snapshots/4d58a7b524cd33ed843d5125be8cd8f0a452d9bf"
+  },
+  "metadata": {
+    "exported_from": "track_c_ticket_distill_long",
+    "exported_seed": 0,
+    "distill_steps": 1200,
+    "keep_ratio": 0.25
+  }
+}
