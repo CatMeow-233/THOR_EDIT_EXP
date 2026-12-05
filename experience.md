@@ -85,3 +85,38 @@
 | `#32` 总汇总 | `runs/overnight_scaleup/master_summary.json` | 通宵四轨道总汇总与 25 份历史封存完整性证明 |
 
 > 注：两份约 52 MB 的蒸馏学生权重二进制（`runs/ticket_tracer_distill/exported_artifact/student_model.pt` 与 `runs/overnight_scaleup/exported_student_v2/student_model.pt`）保留在本地未随 Git 推送以避免仓库膨胀，其配置、彩票路径摘要及复现命令（`examples/ticket_tracer_distill_cli.py` / `examples/overnight_scaleup_runner.py`）均已完整入库。
+
+---
+
+## 5. 2026-12-05 精选 5090 终审与增补定律（`#37 / #38 / #39 / #43` 入库，`#33 / #34` 已按门禁剔除）
+
+> 本次推送严格执行「只打包推送经真实模型等预算实测证明具备净价值的 A/B 级核心组件，淘汰项不入库仅记录教训」门禁，并配套提供 `docs/5090_DISTILLATION_PLAYBOOK.md` 与 `docs/OPD_RL_FUSION_ARCHITECTURE.md`。
+
+### 5.1 新增 Keep / 条件保留 / Cut 裁决
+
+| 模块 / 方向 | 级别与处置 | 真实 `Qwen/Qwen3.5-0.8B` 独立验真证据 | 对应入库文件 |
+| --- | --- | --- | --- |
+| **C1：`TLC-Assemble + SPARC`（零回放多专家融合）** | **A 级 KEEP（直接入库）** | **`N = 400` × 3 seeds（1,200 池化评测）**：综合 **`67.08% [64.4, 69.7]`**、`0.00%` 抢夺、`0.0000` ΔLM、`0 B` 回放；精确 McNemar **`p = 4.04e-7`** 胜最强直接前人 `BiC (CVPR'19)`（`64.08%`, `5,912 B` 回放），**`p < 1e-73`** 胜 `Task Arithmetic / TIES / DARE / WA`（`35.5%–39.6%`, 抢夺 `70.4%–80.2%`）；`14/14` 单测全绿。 | `research_rl/c1_advisor_baselines/`, `examples/c1_advisor_baselines_benchmark.py`, `runs/c1_advisor_baselines/results.json` |
+| **C1：`TLC-Fold`（单 Dense 折叠）** | **B 级 条件保留** | 零额外推理参数、`0.00%` 抢夺，综合 `81.08% [78.8, 83.2]`（`p = 7.20e-39` vs `BiC`）；但需注意其阶段 2 在 64 条校准集微调 `[16, D]` 读出矩阵（`ΔLM +0.0870`），5090 需拆列阶段 1 与阶段 2 并配同预算线性读出对照。 | 同上 |
+| **优化器：`Adafactor+AutoClip` 与 `Polar-Express Muon+Cosine`** | **A 级 KEEP（双首选）** | `#39` 8 臂×3 seed：① `Adafactor+AutoClip` 早期 M1 提速 **`1.33×`**、省 `95.8%` 状态（`145 KB`）、Pass@1 平 AdamW（`22.57%`）且**唯一零遗忘（`ΔLM -0.0049`）**；② `Polar-Express Muon+Cosine` 省 `50%` 状态且 Test NLL（`1.1536`）与等墙钟 Val（`1.1882`）追平 AdamW（`1.1478 / 1.1872`）。 | `research_rl/nano_speed_fusion/optimizers_nano.py`, `runs/nano_speed_fusion/results.json` |
+| **`Nano-TLC + NorMuon + WSD`（仅从零预训练）** | **B 级 仅限从零预训练** | `2.41M` 等参从零预训练审计步数提速 **`1.75×`**（`14.0 vs 24.4` 步）、省 `46%` 状态（小矩阵受 Python NS 循环拖累墙钟至 `0.67×`，留待 5090 2B 大矩阵开 `torch.compile` 实测墙钟）。 | `research_rl/nano_speed_fusion/nano_tlc_blocks.py` |
+| **硬归零过拟合通道 `ΔW → 0`（`#38`）** | **A 级 KEEP（防过拟合护栏）** | 消除 `#34 arm5` 的 `2×` 耗时膨胀与高频回滚（墙钟降为 `120.5s` 较静态宽省 `9.8%`，回滚 `11→2`，`0.0` 漂移），取得全场最优 Test NLL（`1.1385`）、最小 Gap（`+0.0042`）与最优 `ΔLM`（`-0.0108`），3/3 胜纯软控制；`7/7` 单测全绿。 | `research_rl/emergence_widening_v3_crash_neg/`, `runs/emergence_widening_v3_crash_neg/results.json` |
+| **C6：解析第 33 尾桶 OPD 内核 + `199 B/tok` 紧凑包（`#37`）** | **B 级 待 5090 跨尺寸复验** | 异权重师生梯度审计（`V=248,320`, `KL=2.259`）实现零方差 `cos 0.9998 / rel_l2 0.0192`（较单抽 `Sparse Logit Sampling ACL'25` 误差低 `13.7×–308×`、`2,495.7×` 带宽压缩）；`N=360` 端到端显著胜 `ACL'25`（`+1.57 pp, p=0.0023`）；但同尺寸 0.8B 弱教师（上限 `33.61%` < 纯 RL `36.20%`）下 OPD 臂落后于 `SFT→RL`（`36.94%`），需上 5090 换真跨尺寸强教师（`4B/32B → 0.6B/2B`）与 Pass@1 回滚复验；`20/20` 单测全绿。 | `research_rl/opd_rl_fusion/`, `examples/opd_3arm_5090_litmus.py`, `runs/opd_rl_fusion/*.json` |
+| **`NorMuon+WSD+SoftCap` 微调 / 双前向 RHO / `#33` `#34` 软控制元网络** | **C 级 CUT（禁止上 5090 运行）** | 微调套 `NorMuon+WSD+SoftCap` 崩至 NLL `2.237 / ΔLM +2.62`；双前向 RHO 拖慢 `+127%`；`#33/#34` 小样本元网络 `E_ψ`（Spearman `-0.457`）与 `A_ω`（`2×` 墙钟膨胀、负协同）均已被 `#38` 硬归零取代。**已剔除 `#33/#34` 运行脚本入口**，仅留其只读底层共享库与封存哈希供 `#38/#39/#43` 单元测试依赖校验，严禁在 5090 单独运行。 | 仅保留本节避坑记录与只读校验依赖 |
+
+### 5.2 新增四条高价值踩坑定律（5090 实操必读）
+
+- **定律 7（共享 `lm_head` 读出抢夺源于 logit 均值偏移而非行范数失衡）**：`#43` 实测 `WA (CVPR'20)` 仅做分类头行范数对齐，反而把抢夺率从 `70.89%` 恶化到 `80.22%`；消除抢夺必须对准偏移/激活尺度（如零回放 `SPARC` 分区校准或 `BiC` 仿射校准）。
+- **定律 8（微调绝不能照搬从零预训练的 `NorMuon+WSD+SoftCap` 与双前向 RHO）**：全谱正交化叠加长恒定高 LR 在预训练低曲率盆地内会瞬间冲散原基座（`ΔLM +2.62`）；微调请老实使用 `Adafactor+AutoClip` 或 `Polar-Express Muon+Cosine`，并拒绝单步成本超 `+20%` 的双前向选批。
+- **定律 9（RL 阶段严禁使用验证 NLL 作为回滚判据，且勿用弱于 RL 的同尺寸教师重度蒸馏）**：`#37` `N = 360` 实测证明，验证器驱动的 RL 在 Pass@1 涨到 `36.9%` 时 ID NLL 会自然停在 `0.46–0.71`；在 Phase 2 挂验证 NLL 回滚会直接扼杀 RL 探索（`arm5/arm6` 落后 `SFT→RL` `4.4–6.5 pp`）。5090 RL 阶段必须改用验证器 `Pass@1` 回滚，并仅由显著强于学生的跨尺寸教师提供蒸馏信号。
+- **定律 10（小样本神经控制元网络普遍过拟合且常数过重；极简硬规则与硬归零更强）**：跨 `#33/#34/#38` 实测表明，6–10 个元快照不足以训练泛化的神经控制器（`E_ψ` 留出相关性为负），反而是零额外前向的硬归零过拟合通道 `ΔW → 0` 带来最稳定的 NLL、Gap 与 `ΔLM` 净收益。
+
+### 5.3 本批次新增封存结果索引（SHA-256 已独立核验）
+
+| 批次 | 封存路径 | SHA-256 前 16 位 | 说明 |
+| --- | --- | --- | --- |
+| `#43` C1 导师基线 | `runs/c1_advisor_baselines/results.json` | `4d949d941f2f747b` | `N = 400` × 3 seeds 7 组前人基线（95% CI + McNemar） |
+| `#37` C6 梯度审计 | `runs/opd_rl_fusion/tt_opd_grad_parity.json` | `31ffb58c00347008` | 双态（异权重 + 高熵）`V = 248,320` 梯度保真 vs ACL'25 SLS |
+| `#37` C6 端到端 | `runs/opd_rl_fusion/fused_benchmark_results.json` | `483b8c46639a32aa` | `N = 360` × 3 seeds 9 臂端到端（95% CI + McNemar） |
+| `#38` 硬归零拓宽 | `runs/emergence_widening_v3_crash_neg/results.json` | `ddacad7c137c81aa` | 3 seeds × 5 臂协同拓宽与硬归零过拟合通道 `ΔW → 0` |
+| `#39` 提速筛选 | `runs/nano_speed_fusion/results.json` | `6670a6c77f01c09b` | 3 seeds × 8 臂优化器筛选 + 2.41M 从零预训练审计 |
