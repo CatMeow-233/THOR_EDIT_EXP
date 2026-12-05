@@ -120,3 +120,44 @@
 | `#37` C6 端到端 | `runs/opd_rl_fusion/fused_benchmark_results.json` | `483b8c46639a32aa` | `N = 360` × 3 seeds 9 臂端到端（95% CI + McNemar） |
 | `#38` 硬归零拓宽 | `runs/emergence_widening_v3_crash_neg/results.json` | `ddacad7c137c81aa` | 3 seeds × 5 臂协同拓宽与硬归零过拟合通道 `ΔW → 0` |
 | `#39` 提速筛选 | `runs/nano_speed_fusion/results.json` | `6670a6c77f01c09b` | 3 seeds × 8 臂优化器筛选 + 2.41M 从零预训练审计 |
+
+---
+
+## 6. 2026-12-05 精选增补实证（`#45 / #46 / #48` 入库与跨机 5090 经验护栏）
+
+> 本节汇总新近独立验真的 3 项核心研究交付（`#46` 零回放数据无关读出协调、`#45` 跨词表可拆卸 UTF-8 字节桥、`#48` 异构公式神经网与编译外环）及双 RTX 5090（`5090-a` / `5090-b`）实测经验护栏。因 3 份原始 `runs/*/results.json` 元数据中包含本地缓存路径，按零路径泄漏门禁未直接随 Git 推送，全部精确指标与完整 SHA-256 指纹留存于下。
+
+### 6.1 Item `#46`：`c1_neural_reconciler`（`DataFree-Linear-Fold`，`Qwen3.5-0.8B`，`N = 400 × 3`）
+
+- **封存指纹**：`runs/c1_neural_reconciler/results.json`（本地封存，SHA-256 `915ce18fb93b8a40d897f189a86c859bb560f164411db3df2c4b1e9330af3f56`）。
+- **核心实证结果**：`DataFree-Linear-Fold`（`method6_datafree_linear_foldable`）在 **`0 B` 真实旧域回放**与 **`0` 额外推理参数**（fp64 解析折叠误差 `≤ 1.71e-13`）约束下，将共享读出抢夺压至 **`0.00%`**，取得综合 **`67.25% [64.5, 69.8]`** 与未见组合 **`test_AB 39.33% [34.0, 45.0]`**；在 `test_AB` 上以 **`+10.67` 至 `+16.00 pp`** 显著超越全部 6 组基线（精确 McNemar `p ≤ 9.25e-4`）。非线性残差 MLP（`method7_datafree_residual_mlp`，`67.08%` / `AB 38.33%`）与线性折叠版统计打平（`p = 0.931`），表明该问题下零参数线性折叠已充分覆盖有效矫正子空间。
+- **公平性披露与消融要求**：单用 `TLC-Fold Stage 1`（`method4`）综合准确率为 **`55.00%`**；在相同 64 条真实校准样本上直接训练的 `LinearProbe-64`（`method1`）综合可达 **`82.08%`**，但通用语言建模漂移为 `TLC-Fold Stage 2` 的 **`2×`**（`ΔLM +0.1769` vs `+0.0870`，而 `DataFree-Linear-Fold` 为 `+0.0392`）。后续 5090 论文实验须保留最小模式提示词（minimal schema prompt）并补跑 `syn_AB` 合成组合样本消融。
+
+### 6.2 Item `#45`：`cross_tok_bridge`（可拆卸 `BLD` UTF-8 字节桥，`Qwen3.5-0.8B bfloat16`，`V_S = 512` vs `V_T = 248,077`，`N = 300 × 3`）
+
+- **封存指纹**：`runs/cross_tok_bridge/results.json`（本地封存，SHA-256 `e930611b348c3b3b5c11b2366b2cb44c84358a02b345cfdeaa152bfafc32f5f3`）。
+- **胜出方案（KEEP）**：可拆卸 **`BLD` UTF-8 字节桥（`arm2_bld_byte_bridge`）** 取得综合 Pass@1 **`5.00% [3.8, 6.6]`**、Pass@4 **`11.56%`**，训练墙钟增幅仅 **`+6%`**（`46.02s` vs `43.32s`），卸载后满足 **`0` 额外推理参数 / `0.0` 原生 logit 漂移**。配对精确 McNemar 显著优于纯文本 `Fork-LUFFY`（`2.44%`, `p = 0.00592`）与 `X-Token`（`2.00%`, `p = 6.57e-5`），并数值领先纯监督金标 SFT（`3.33%`，配对差值 Bootstrap 95% CI `[+0.11, +3.22] pp`，McNemar `p = 0.0534`）。
+- **明确淘汰项（ELIMINATED）**：**`X-Token` 稀疏词表投影桥（`arm3_xtoken_proj_bridge`）** 尽管取得了最低验证 NLL（`0.915`），但真实生成 Pass@1 为全场最差（**`2.00%`**），已明确淘汰、不得用于生产蒸馏（仓库内保留其代码仅作为负对照基线以保证 12 项单元测试 100% 通过）。
+- **2B 跨词表阶段顺序护栏**：学生模型处于 `>90%` 采样全零（`0/K` dead zone）区间时切勿过早启动在线 RL；应先使用可拆卸 `BLD` 字节桥完成跨词表热身、走出 `0/K` 死区，随后彻底卸载桥模块（零漂移校验通过）再启动 `Fork-LUFFY + Dr. GSPO-CISPO`。
+
+### 6.3 Item `#48`：`hetero_formula_rsi`（`SafeHeteroFormulaNet` + `FormulaCompiler`，`Qwen3.5-0.8B bfloat16`，`N = 300 × 3`）
+
+- **封存指纹**：`runs/hetero_formula_rsi/results.json`（本地封存，SHA-256 `8c934ec98be9af008db19d665d8df2ed4d496cfe3013e1240c8007427c0e9721`）。
+- **Track B（符号面外推与零漂移编译）**：`SafeHeteroFormulaNet` 在全部测试面实现 **`0.00` NaN**、硬归零剪枝后仅保留 **`1` 个有效项**，编译后前向最大绝对误差 **`≤ 1.19e-7`**，延迟低至 **`0.56 µs`（标量）/ `15.45 µs`（张量）**；在 4/4 个目标面上 OOD 误差领先 Homo-MLP / Pure-KAN / Vanilla-EQL 达 **`9.1×–5,678×`**，并在 2/4 个面上优于 GP-SR（其中 `log_snr_decay` 领先 **`804×`**）。
+- **Track A（外环编译型训练律，24 步短程照妖镜）**：编译出的 1 项熵阻尼有理公式将控制器开销压至训练总耗时的 **`0.0263%`**（较在线 MLP 的 `0.3445%` 降低 **`13×`**，近乎零控制器税），取得综合 Pass@1 **`28.89% [26.0, 31.9]`** 与全场最高 OOD **`43.67%`**（对冻结基线 `p = 0.027`），在 24 步预算下与手工调优的 `LUFFY`（`28.89%`）统计打平（`p = 1.000`），已具备在 5090 上开展 **`≥100` 步长程 RL 验证** 的条件。
+
+### 6.4 跨机双 RTX 5090 经验护栏（2026-12-05 实测）
+
+- **2.02B 从零预训练（`5090-a` 实测）**：2D Muon 权重采用 BF16 最近偶数舍入（RTN）在尾段与 Stage 2 会遭遇更新下溢（学习率 `3.6e-4 → 1.2e-4` 逼近或落入 BF16 半 ULP `6.1e-5 / 1.22e-4`）；必须启用 **Triton BF16 随机舍入（Stochastic Rounding）**，对 1D RMSNorm 与词表嵌入严格置 **`wd = 0`**，在 Stage 1 梯度累积内混合 **`8-ZH + 8-EN`** 微批，并采用 **WSD + Stage 2 重预热（re-warmup）** 调度。
+- **4B / 0.8B CUDA 实测边界（`5090-b` 实测）**：
+  - 对冻结预训练 SwiGLU MLP 做事后硬符号替换受限于内部叠加（superposition）墙（`4B` 精度 `105/128 < 114/128`、压缩上限 `2.43×`，且 p50 延迟反向劣化 `1.187 → 1.362 ms`）；因此 `SafeHeteroFormulaNet` 应聚焦于**外环零税编译型训练律**，而非硬替换大模型内部 FFN。
+  - 在 5090 CUDA 常规提速路径中，**不再默认启用 `Cosine-BO` 与 `Staged Apex`**，保留 **`Adafactor + AutoClip`** 搭配**零探针看门狗（Zero-Probe Watchdog）** 作为默认稳定配置。
+  - 2B LoRA 第 100 步实测中，尺度不变 $O(r^2)$ 谱正则损失在 B1 OFF 配置下带来 **`+4.44 pp [+1.11, +8.89]`** 的有效增益。
+
+### 6.5 本批次新增模块与本地封存 SHA-256 索引
+
+| 批次 | 仓库模块与单测 | 本地封存原始 JSON（因含本地路径未入库） | 完整 SHA-256 |
+| --- | --- | --- | --- |
+| `#46` | `research_rl/c1_neural_reconciler/`, `tests/research_rl/test_c1_neural_reconciler.py` | `runs/c1_neural_reconciler/results.json` | `915ce18fb93b8a40d897f189a86c859bb560f164411db3df2c4b1e9330af3f56` |
+| `#45` | `research_rl/cross_tok_bridge/`, `tests/research_rl/test_cross_tok_bridge.py` | `runs/cross_tok_bridge/results.json` | `e930611b348c3b3b5c11b2366b2cb44c84358a02b345cfdeaa152bfafc32f5f3` |
+| `#48` | `research_rl/hetero_formula_rsi/`, `tests/research_rl/test_hetero_formula_rsi.py` | `runs/hetero_formula_rsi/results.json` | `8c934ec98be9af008db19d665d8df2ed4d496cfe3013e1240c8007427c0e9721` |
