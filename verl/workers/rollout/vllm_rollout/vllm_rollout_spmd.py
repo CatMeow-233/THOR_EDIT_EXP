@@ -410,7 +410,9 @@ class vLLMRollout(BaseRollout):
             # update samples_info
             for i ,index in enumerate(indices):
                 if i in tool_indices:
-                    mask = [ len(responses[i]) + len('```output'), len(responses_w_res[i]) ]
+                    # 偏移要加上前面各輪已累積的回應長度；observation 以 '\n' + OBS_START 開頭
+                    base = len(samples_info[index]['response'])
+                    mask = [ base + len(responses[i]) + len('\n' + OBS_START), base + len(responses_w_res[i]) ]
                     samples_info[index]['mask_info'].append(mask)
                     samples_info[index]['execution_pass']+=execution_passes[i]
                 samples_info[index]['response']+=responses_w_res[i]
