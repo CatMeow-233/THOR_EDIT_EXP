@@ -600,7 +600,8 @@ class vLLMRollout(BaseRollout):
             print("====== begin generation for pass rate optimization =======")
             group_num = self.sampling_params.n
             all_prompts = [input['prompt_token_ids'] for input in vllm_inputs for _ in range(group_num)]
-            failed_pass_index = torch.nonzero(execution_passes == 0).squeeze().tolist()
+            # view(-1)：恰好只有一條失敗時 squeeze() 會變成 0 維，tolist() 回傳 int，下一行 len() 會崩潰
+            failed_pass_index = torch.nonzero(execution_passes == 0).view(-1).tolist()
             if len(failed_pass_index) == 0:
                 # 如果failed_pass_index为0, 就随机从含有代码的response中选一个
                 code_index = [index for index in range(len(tool_output_masks)) if 0 in tool_output_masks[index]]
