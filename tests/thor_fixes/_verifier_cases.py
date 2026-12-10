@@ -21,6 +21,9 @@ FALSE_POSITIVES = [
     ("2\\sqrt{3}\\text{ apples}", "2\\sqrt{2}"),
     ("5", "5\\sqrt{2}\\text{ ft}"),
     ("10^{5}\\text{ mm}", "10^{3}"),
+    # normalize 把 \sqrt[3] 弄壞後 LaTeX 抽取失敗；若不限 LatexExtractionConfig，Expr 抽取只抓到開頭整數
+    ("2\\sqrt[3]{3}", "2\\sqrt[3]{2}"),
+    ("6\\sqrt[3]{2}", "6\\sqrt[3]{3}"),
     # 乙把純字母答案當成可交換乘積
     ("\\text{east}", "\\text{seat}"),
     ("east", "seat"),
@@ -55,6 +58,9 @@ FALSE_NEGATIVES = [
     ("\\text{East}", "east"),
     ("\\begin{pmatrix}1\\\\2\\end{pmatrix}", "\\begin{pmatrix} 1 \\\\ 2 \\end{pmatrix}"),
     ("6", 6),
+    # verify(標準答案, 預測) 的參數順序：預測是區間、標準答案是不等式時判相等
+    ("(-\\infty,2)", "x<2"),
+    ("[2,\\infty)", "x\\ge2"),
 ]
 
 # 必須維持的常見判定
@@ -73,4 +79,7 @@ UNCHANGED = [
     ("2\\sqrt{3}", "\\sqrt{12}", True),
     ("10^{5}", "100000", True),
     ("x+1", "1+x", True),
+    # 百分比：靠「字串備援先比原字串」（strip_string 去掉 \%）判對
+    ("50\\%", "50", True),
+    ("10\\%", "10", True),
 ]
