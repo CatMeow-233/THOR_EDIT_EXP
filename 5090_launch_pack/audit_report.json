@@ -1,0 +1,169 @@
+{
+  "pack_version": "rtx5090_launch_ready_v2",
+  "generated_utc": "2026-12-10T10:26:00Z",
+  "git": {
+    "branch": "CatMeow-233/rtx5090-launch-ready",
+    "parent_merged_base_sha": "b06d44913eaa9fad7f022513d6b5d615a1016620",
+    "parent_merged_base_short": "b06d449",
+    "parent_merged_base_branch": "CatMeow-233/thor-5090-mustfix",
+    "upstream_ancestor_sha": "6d4db45bb89c16184a380e9d244c01acef4bc6d4",
+    "remote_pushed": false,
+    "diff_scope_invariant": "5090_launch_pack/ ONLY (zero edits to the 6 merged files or tests/thor_fixes/)",
+    "locked_merged_files_at_b06d449": [
+      "verl/workers/actor/dp_actor.py",
+      "verl/trainer/main_ppo.py",
+      "verl/trainer/ppo/ray_trainer.py",
+      "verl/workers/rollout/vllm_rollout/vllm_rollout_spmd.py",
+      "verl/utils/reward_score/math_verifier.py",
+      "inference/math_verifier.py"
+    ]
+  },
+  "merged_base_b06d449_verified": {
+    "F003_F001_R2-main-verl-3-1_F012": {
+      "status": "LOCKED_AT_b06d449_VERIFIED",
+      "summary": "Zero active breakpoint() across verl; my_metric fallback triggers only on missing-module ModuleNotFoundError with one-time warnings.warn."
+    },
+    "F005": {
+      "status": "LOCKED_AT_b06d449_VERIFIED",
+      "summary": "Multi-turn TIR tool-call loss mask aligned 100% (assistant=1.0, sandbox=0.0)."
+    },
+    "F020_and_single_failure_crash": {
+      "status": "LOCKED_AT_b06d449_VERIFIED",
+      "summary": "Return dtype stays torch.long; any failure maps to 0; ONLY pass_rate_optimization=True maps no-exec to 0 while main path stays 1; view(-1) fixes single-failure TypeError."
+    },
+    "math_verifier_and_F019": {
+      "status": "LOCKED_AT_b06d449_VERIFIED",
+      "summary": "Hard import of math_verify (parse, verify, LatexExtractionConfig); $...$ wrapping; 2+ alpha guard; >=2 element parse gate; check_repetition unchanged while compute_score strips ```output...``` blocks."
+    }
+  },
+  "launch_pack_audited_p1_p2_fixes": {
+    "P1_verifiers_explicit_answer_precedence": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/thor_fast_eval/verifiers.py",
+      "summary": "Structured markers (Answer:, Final Answer:, Final answer is ...) take precedence over informal trailing prose (the answer is ...) and filter prose non-answer spans so Answer: 42 is never overwritten.",
+      "regression_test": "test_p1_trailing_the_answer_is_does_not_overwrite_explicit_answer"
+    },
+    "P1_backends_mlx_auto_refusal": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/thor_fast_eval/backends.py",
+      "summary": "mlx --model auto now refuses even a 1-item /v1/models list (HF cache may hold an unrelated model) and requires explicit --model or --model default_model.",
+      "regression_test": "test_p1_mlx_auto_refuses_single_item_and_multi_item_lists"
+    },
+    "P2_verifiers_mcq_lowercase_options": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/thor_fast_eval/verifiers.py",
+      "summary": "MCQ extractor accepts and normalizes lowercase option letters (a/b/c/d/...) while guarding against bare lowercase English article 'a' before prose words.",
+      "regression_test": "test_p2_mcq_lowercase_option_letters_and_article_guard"
+    },
+    "P2_engine_resume_model_check": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/thor_fast_eval/engine.py",
+      "summary": "--resume verifies saved JSONL records match the current resolved model before mutating or appending, raising ValueError on mismatch.",
+      "regression_test": "test_p2_resume_rejects_model_mismatch"
+    },
+    "P2_roofline_moe_realistic_routed_dispatch": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/bench_5090_roofline.py",
+      "summary": "Primary MoE dispatch uses exact per-expert realistic_routed top-k dispatch with Zipf router skew (router_skew_alpha=1.0), reporting both realistic_routed imbalance/timing and balanced_ref ceiling side-by-side.",
+      "regression_test": "test_p2_moe_realistic_routed_dispatch_exact_and_skewed"
+    },
+    "P2_roofline_varlen_cu_seqlens_attention": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/bench_5090_roofline.py",
+      "summary": "Stage 4 varlen packing and Stage 5 compile pass cu_seqlens into SparseMoEBlock using true per-document causal block-diagonal SDPA (varlen_causal_sdpa) with verified 0.0 cross-document attention leakage.",
+      "regression_test": "test_p2_varlen_cu_seqlens_zero_cross_document_leakage"
+    },
+    "P2_converged_speed_warmup_and_alternating_arms": {
+      "status": "FIXED_AND_TESTED",
+      "location": "5090_launch_pack/run_5090_llm_speed_converged.py",
+      "summary": "Added explicit per-arm throwaway warmup steps (--warmup-steps) before timing and alternating arm execution order across seeds so cold CUDA initialization is never charged solely to baseline.",
+      "regression_test": "test_p2_converged_benchmark_warmup_and_alternating_arm_order"
+    }
+  },
+  "pre_boarding_5090_checks_not_executed_locally": [
+    "All local tests ran on math-verify 0.9.0; requirements.txt pins 0.7.0 (source-checked compatible for LatexExtractionConfig/parse/verify, NOT executed locally) — Step 1 on 5090 MUST run `python3 -B -m unittest discover -s tests/thor_fixes -v` under the real training env.",
+    "math_verify timeout relies on SIGALRM (main-thread only) — NOT yet verified inside Ray multi-thread/worker processes on 5090; verify on smoke run that valid radical/fraction answers receive reward 1.0."
+  ],
+  "lossless_speed_fp64_parity": {
+    "fold_rmsnorm_pair": {
+      "max_abs_err": 1.7763568394002505e-15,
+      "rel_l2_err": 1.9997666440197498e-16
+    },
+    "sparse_moe_rmsnorm_fold_max_abs_err": 8.881784197001252e-16,
+    "chunked_linear_ce": {
+      "loss_abs_err": 1.7763568394002505e-15,
+      "grad_hidden_max_abs_err": 0.0,
+      "grad_weight_max_abs_err": 2.42861286636753e-17
+    },
+    "varlen_cu_seqlens_cross_doc_leakage": 0.0,
+    "all_under_1e12": true
+  },
+  "test_runs": {
+    "venv_math_verify_0_9_0_thor_fixes": {
+      "python": "/Users/meow233/Desktop/learn llm??/weight-space-programming/.venv/bin/python",
+      "python_version": "3.12.13",
+      "math_verify_version": "0.9.0",
+      "command": "python3 -B -m unittest discover -s tests/thor_fixes -v",
+      "passed": 37,
+      "failed": 0,
+      "errors": 0,
+      "status": "PASS_100PCT"
+    },
+    "venv_math_verify_0_9_0_launch_pack_and_fast_eval": {
+      "python": "/Users/meow233/Desktop/learn llm??/weight-space-programming/.venv/bin/python",
+      "python_version": "3.12.13",
+      "math_verify_version": "0.9.0",
+      "command": "python3 -B -m unittest 5090_launch_pack/test_5090_pack.py 5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py -v",
+      "passed": 37,
+      "test_5090_pack_passed": 22,
+      "test_thor_fast_eval_passed": 15,
+      "failed": 0,
+      "errors": 0,
+      "status": "PASS_100PCT"
+    },
+    "system_python3_thor_fast_eval_stdlib": {
+      "python": "python3",
+      "python_version": "3.13.2",
+      "command": "python3 -B -m unittest 5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py -v",
+      "passed": 15,
+      "failed": 0,
+      "errors": 0,
+      "status": "PASS_100PCT"
+    },
+    "roofline_bench_dry_run": {
+      "command": "python3 5090_launch_pack/bench_5090_roofline.py --dry-run",
+      "exit_code": 0,
+      "profiles_verified": [
+        "moe_2.02B_1.15B_act_dryrun",
+        "moe_5.0B_1.0B_act_dryrun"
+      ],
+      "stages_verified": 6
+    },
+    "converged_speed_dry_run": {
+      "command": "python3 5090_launch_pack/run_5090_llm_speed_converged.py --dry-run",
+      "exit_code": 0
+    }
+  },
+  "file_sha256": {
+    "verl/workers/actor/dp_actor.py": "4159d54dc6fe93f095390d5efec3838eb937a583f9d1150212e49cb5f18c4a7c",
+    "verl/trainer/main_ppo.py": "25bf26efe199d365567d99f405c09ad06c6b1bacb04af31d5b34fd05d98d1755",
+    "verl/trainer/ppo/ray_trainer.py": "913f82640c30eaae12a2c9e17a7bbe4e9c7723be8bfa6bce8551409c017da310",
+    "verl/workers/rollout/vllm_rollout/vllm_rollout_spmd.py": "9d0ccfd45cc81b26727fc9aca8922a0bfbe4f76fb9f89c097343afe8eba19b32",
+    "verl/utils/reward_score/math_verifier.py": "96dd6ef770ecf732c4cf7481fc45ab595ea17cf5f9c808be0b6f6fc54c989640",
+    "inference/math_verifier.py": "2211c4d50067c1e2de0f5137120b3f80496f2cf792b6f8e379ffe5af6dcccaa7",
+    "5090_launch_pack/LAUNCH_5090.md": "bc675c24971d5edb66bfbe6305584cf8023a27a9ce6cbaed4614fc1adcee2dac",
+    "5090_launch_pack/QUARANTINED_CLAIMS.md": "e12a3d9fe9eef99874c7a54aaed86ca4991bfb84d752e8a34c1adc05c7e7867d",
+    "5090_launch_pack/speed_modules.py": "dcd387d32d144d00ea46d5ed387a96d0356d7fc80c61d695d9525391275fe833",
+    "5090_launch_pack/run_5090_llm_speed_converged.py": "ac471ee35f9deff1a2f7166a6ff21fcc79d5f54949d1aae1de82ceab19563626",
+    "5090_launch_pack/bench_5090_roofline.py": "5dfc3fb0de8dd6a21dd5082d8175d02629bb85079b0a8bf732302643a4a190b3",
+    "5090_launch_pack/test_5090_pack.py": "a38651aa719040c0635f9ce8673e4a8bccf0811a96002bc778b8da35fd171fc3",
+    "5090_launch_pack/thor_fast_eval/README.md": "349ddddf2e6f99fbcd307c5ae627b32e907f93eb0414c05e03881fb8959f1d99",
+    "5090_launch_pack/thor_fast_eval/__init__.py": "4e7fbc16703dcf6eb16a6e08efa830f6e5e14c1c512aeb62904cd030650d1636",
+    "5090_launch_pack/thor_fast_eval/__main__.py": "d2f1a248b61a9aa222b21627a5412a6cb3d34d1803db5fed6ceeb78b3c518c56",
+    "5090_launch_pack/thor_fast_eval/backends.py": "77a5c8432354883459855008be24dc488841a71396b940b49ebf304a9f8c0627",
+    "5090_launch_pack/thor_fast_eval/engine.py": "913467d849d1a5c2844bbb7c8bcf10ddb35afa796c1d750474d7758cb74a6eb0",
+    "5090_launch_pack/thor_fast_eval/verifiers.py": "85812a5ccd38ce211f540b21d01a8931fdfcf90fa6af006e512dc468b6fa5a01",
+    "5090_launch_pack/thor_fast_eval/cli.py": "3e94b19ca33f8abed3d73ab12d3659c1a0302341cfda2f6c17d0b2d6d8b72406",
+    "5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py": "23b9b55bb140d5dee2ddaae558961946cf8499d067c3b73c97179cd5700e2e49"
+  }
+}
