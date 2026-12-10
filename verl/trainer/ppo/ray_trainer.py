@@ -44,7 +44,18 @@ from verl.utils.dataset.rl_dataset import RLHFDataset, collate_fn
 from torch.utils.data import RandomSampler, SequentialSampler
 from torchdata.stateful_dataloader import StatefulDataLoader
 
-from my_metric.metric_utils import compute_code_metrics
+try:
+    from my_metric.metric_utils import compute_code_metrics
+except ImportError:
+    # my_metric 不在本倉庫，也沒列在 requirements；compute_code_metrics 的回傳值只用於
+    # metrics.update(...) 寫入日誌，不影響訓練。缺模組時改用後備函式回傳空字典，並明確警告。
+    print("WARNING: 找不到 my_metric.metric_utils，code metrics（compute_code_metrics）將不會被記錄。")
+
+    def compute_code_metrics(batch, tokenizer, true_false_uid=None):
+        if not getattr(compute_code_metrics, "_warned", False):
+            print("WARNING: compute_code_metrics 不可用（缺少 my_metric 套件），本次及之後的 code metrics 皆為空。")
+            compute_code_metrics._warned = True
+        return {}
 import random
 WorkerType = Type[Worker]
 
