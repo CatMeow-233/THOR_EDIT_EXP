@@ -442,7 +442,8 @@ class vLLMRollout(BaseRollout):
             responses_ids.append(response_id[:self.config.response_length])
             tool_output_masks.append(tool_output_mask[:self.config.response_length])
             if len(sample_info['execution_pass']) == 0:
-                execution_passes.append(1.0)
+                # 通過率優化分支以此值當獎勵（naive.py），沒執行過程式碼的樣本不可拿滿分；其他路徑維持 1.0
+                execution_passes.append(0.0 if pass_rate_optimization else 1.0)
             else:
                 execution_passes.append(sum(sample_info['execution_pass']) / len(sample_info['execution_pass']))
             # save id and mask to check correctness
