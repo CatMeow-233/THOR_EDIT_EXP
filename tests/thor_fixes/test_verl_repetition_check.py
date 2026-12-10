@@ -31,6 +31,7 @@ def _load_module():
         raise RuntimeError("假的 math_verify：本測試不應走到 parse/verify")
 
     fake.parse = fake.verify = _unavailable
+    fake.LatexExtractionConfig = type("LatexExtractionConfig", (), {})  # 判定器硬匯入的名稱
     sys.modules["math_verify"] = fake
     try:
         return _loader.load_verl_math_verifier()
@@ -72,6 +73,18 @@ class TestRepetitionIgnoresToolOutput(unittest.TestCase):
         # 重複內容藏在輸出區塊外、但回應中也有正常的工具輸出
         mixed = "```output\n42\n```\n" + "abcdefghij" * 100 + "\\boxed{6}"
         self.assertEqual(self.m.compute_score(mixed, "6", "default"), 0.0)
+
+    def test_non_decimal_repeated_tool_output_scores(self):
+        # 工具輸出是大型陣列（不是小數）：只靠「移除 ```output 區塊」才能放行
+        resp = ("Compute.\n```python\nprint([0]*200)\n```\n```output\n" + "[" + "0, " * 200 + "0]"
+                + "\n```\nSo the answer is \\boxed{6}.")
+        self.assertEqual(self.m.compute_score(resp, "6", "default"), 1.0)
+
+    def test_model_written_decimal_loop_still_zero(self):
+        # 模型自己在推理文字裡寫出長循環小數（不在 ```output 內）仍是退化重複，判 0；
+        # 乙對全文壓縮長小數的做法會放過這一類（審查 rv-verl-verifier 新問題三）
+        resp = "Wait 0." + "12" * 400 + " so \\boxed{6}"
+        self.assertEqual(self.m.compute_score(resp, "6", "default"), 0.0)
 
 
 if __name__ == "__main__":

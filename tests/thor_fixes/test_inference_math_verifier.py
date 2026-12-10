@@ -54,6 +54,13 @@ class TestInferenceIsEquiv(unittest.TestCase):
         # 標準答案是整數 6：原版與甲因 AttributeError 被吞掉而給 0 分
         self.assertEqual(self.m.compute_score("so \\boxed{6}", 6), 1.0)
 
+    def test_same_verdicts_as_verl(self):
+        # 兩支判定器的 is_equiv 必須逐組給出相同結果
+        verl = _loader.load_verl_math_verifier()
+        pairs = [(p, g) for p, g in FALSE_POSITIVES + FALSE_NEGATIVES] + [(p, g) for p, g, _ in UNCHANGED]
+        diff = [(p, g) for p, g in pairs if bool(verl.is_equiv(p, g)) != bool(self.m.is_equiv(p, g))]
+        self.assertEqual(diff, [])
+
 
 if __name__ == "__main__":
     unittest.main()
