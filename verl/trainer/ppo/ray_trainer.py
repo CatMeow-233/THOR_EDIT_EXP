@@ -44,17 +44,30 @@ from verl.utils.dataset.rl_dataset import RLHFDataset, collate_fn
 from torch.utils.data import RandomSampler, SequentialSampler
 from torchdata.stateful_dataloader import StatefulDataLoader
 
+import warnings
 try:
     from my_metric.metric_utils import compute_code_metrics
-except ImportError:
-    # my_metric 不在本倉庫，也沒列在 requirements；compute_code_metrics 的回傳值只用於
-    # metrics.update(...) 寫入日誌，不影響訓練。缺模組時改用後備函式回傳空字典，並明確警告。
-    print("WARNING: 找不到 my_metric.metric_utils，code metrics（compute_code_metrics）將不會被記錄。")
+except ImportError as _my_metric_err:
+    # 只有缺的模組確實是 my_metric 或 my_metric.metric_utils 才走後備；套件存在但內部依賴壞掉、
+    # 或模組裡沒有 compute_code_metrics 這個名稱時，照常往上拋
+    if not (isinstance(_my_metric_err, ModuleNotFoundError)
+            and _my_metric_err.name in ("my_metric", "my_metric.metric_utils")):
+        raise
+    # compute_code_metrics 的回傳值只用於 metrics.update(...) 寫入日誌，不影響訓練；
+    # 缺模組時改用後備函式回傳空字典，並明確警告一次。
+    _MY_METRIC_IMPORT_ERROR = repr(_my_metric_err)
+    _MY_METRIC_WARNED = False
 
-    def compute_code_metrics(batch, tokenizer, true_false_uid=None):
-        if not getattr(compute_code_metrics, "_warned", False):
-            print("WARNING: compute_code_metrics 不可用（缺少 my_metric 套件），本次及之後的 code metrics 皆為空。")
-            compute_code_metrics._warned = True
+    def compute_code_metrics(batch=None, tokenizer=None, true_false_uid=None):
+        global _MY_METRIC_WARNED
+        if not _MY_METRIC_WARNED:
+            warnings.warn(
+                "my_metric 無法匯入（%s），compute_code_metrics 改為回傳空字典，code metrics 不會被記錄。"
+                % _MY_METRIC_IMPORT_ERROR,
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            _MY_METRIC_WARNED = True
         return {}
 import random
 WorkerType = Type[Worker]
