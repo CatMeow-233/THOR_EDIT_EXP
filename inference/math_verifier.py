@@ -290,9 +290,15 @@ def is_equiv(str1, str2, verbose=False):
     try:
         str1=normalize_final_answer(str1)
         str2=normalize_final_answer(str2)
-        str1=parse(str1)
-        str2=parse(str2)
-        return verify(str1, str2)
+        # normalize 已刪掉所有 $，不包回 $…$ 時 parse 只抽出開頭整數（2\sqrt{3} -> 2）；
+        # 但含兩個以上連續字母的文字答案（如 east/seat）在 LaTeX 下會變成符號乘積，維持原本的 parse
+        if re.search(r'(?<![\\a-zA-Z])[a-zA-Z]{2,}', str1 + ' ' + str2):
+            p1, p2 = parse(str1), parse(str2)
+        else:
+            p1, p2 = parse('$' + str1 + '$'), parse('$' + str2 + '$')
+        # 任一邊抽不到東西時不下結論，改走下方 strip_string 備援
+        if p1 and p2:
+            return verify(p1, p2)
     except:
         pass
 
@@ -301,7 +307,7 @@ def is_equiv(str1, str2, verbose=False):
         ss2 = strip_string(str2)
         if verbose:
             print(ss1, ss2)
-        return ss1==ss2
+        return ss1==ss2 and ss1 != ''
     except Exception:
         return str1 == str2
 
