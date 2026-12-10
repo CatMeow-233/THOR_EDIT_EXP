@@ -17,7 +17,7 @@ import re
 from contextlib import contextmanager
 import importlib.util
 from verl.utils.reward_score.eval import normalize_final_answer
-from math_verify import parse, verify
+from math_verify import parse, verify, LatexExtractionConfig
 class TimeoutException(Exception):
     pass
 
@@ -174,6 +174,13 @@ def compute_score(solution_str, ground_truth, reward_type) -> float:
 
 
 
+def _parse_latex_safe(norm_str):
+    # 一律包進 $…$ 並只用 LaTeX 抽取：不包 $ 時 parse 只會從開頭抽出整數（2\sqrt{3} -> 2）
+    if not norm_str:
+        return []
+    return parse('$' + norm_str + '$', extraction_config=[LatexExtractionConfig()])
+
+
 # string normalization from https://github.com/EleutherAI/lm-evaluation-harness/blob/master/lm_eval/tasks/hendrycks_math.py
 def is_equiv(str1, str2, verbose=False):
     if str1 is None and str2 is None:
@@ -181,30 +188,41 @@ def is_equiv(str1, str2, verbose=False):
         return True
     if str1 is None or str2 is None:
         return False
-    if str1.strip().lower() == str2.strip().lower(): return True
+    # 先轉成字串（標準答案可能是整數，例如 6）
+    orig1, orig2 = str(str1), str(str2)
+    if orig1.strip().lower() == orig2.strip().lower(): return True
+    norm1, norm2 = orig1, orig2
     try:
-        str1=normalize_final_answer(str1)
-        str2=normalize_final_answer(str2)
-        # normalize 已刪掉所有 $，不包回 $…$ 時 parse 只抽出開頭整數（2\sqrt{3} -> 2）；
-        # 但含兩個以上連續字母的文字答案（如 east/seat）在 LaTeX 下會變成符號乘積，維持原本的 parse
-        if re.search(r'(?<![\\a-zA-Z])[a-zA-Z]{2,}', str1 + ' ' + str2):
-            p1, p2 = parse(str1), parse(str2)
-        else:
-            p1, p2 = parse('$' + str1 + '$'), parse('$' + str2 + '$')
-        # 任一邊抽不到東西時不下結論，改走下方 strip_string 備援
-        if p1 and p2:
-            return verify(p1, p2)
-    except:
+        norm1=normalize_final_answer(orig1)
+        norm2=normalize_final_answer(orig2)
+        if norm1 and norm2:
+            if norm1 == norm2:
+                return True
+            if norm1.isalpha() and norm2.isalpha() and norm1.lower() == norm2.lower():
+                return True
+        # 兩個字母以上的純字母答案（east、ABCD）不交給解析：包 $ 後會被當成可交換的乘積（east == seat）；
+        # 單一字母（選項 A 對 (A)）無法重排，仍交給解析
+        if not ((norm1.isalpha() and len(norm1) > 1) or (norm2.isalpha() and len(norm2) > 1)):
+            p1 = _parse_latex_safe(norm1)
+            p2 = _parse_latex_safe(norm2)
+            # 兩邊都要有 [sympy 物件, 字串] 才相信 verify；否則（空結果或只剩字串）走下方字串備援
+            if len(p1) >= 2 and len(p2) >= 2:
+                return bool(verify(p2, p1))  # verify(標準答案, 預測)
+    except Exception:
         pass
 
     try:
-        ss1 = strip_string(str1)
-        ss2 = strip_string(str2)
+        ss1 = strip_string(orig1)
+        ss2 = strip_string(orig2)
         if verbose:
             print(ss1, ss2)
-        return ss1==ss2 and ss1 != ''
+        if ss1 == ss2 and ss1 != '':
+            return True
+        sn1 = strip_string(norm1)
+        sn2 = strip_string(norm2)
+        return sn1 == sn2 and sn1 != ''
     except Exception:
-        return str1 == str2
+        return norm1 == norm2 and norm1 != ''
 
 
 def remove_boxed(s):

@@ -20,47 +20,7 @@ import _loader  # noqa: E402
 
 HAS_MV = _loader.has_module("math_verify")
 
-# (pred, gt) 修改後必須判「不相等」：原本的假陽性
-FALSE_POSITIVES = [
-    ("2\\sqrt{3}", "2\\sqrt{2}"),
-    ("2", "2\\sqrt{2}"),
-    ("10^{5}", "10^{3}"),
-    ("2^{10}", "2^{11}"),
-    ("3\\pi", "3"),
-    ("1.5\\times10^{3}", "1.5\\times10^{4}"),
-]
-
-# (pred, gt) 修改後必須判「相等」：原本的假陰性
-FALSE_NEGATIVES = [
-    ("\\dfrac{\\sqrt{3}}{2}", "\\frac{\\sqrt{3}}{2}"),
-    ("\\sqrt3", "\\sqrt{3}"),
-    ("\\sqrt{2}", "\\sqrt 2"),
-    ("\\left(1,2\\right)", "(1,2)"),
-    ("[-2,7]", "[-2, 7]"),
-    ("\\{1,2\\}", "\\{1, 2\\}"),
-    ("x^2+1", "x^2 + 1"),
-    ("p-q", "p - q"),
-    ("(-\\infty,3]", "(-\\infty, 3]"),
-    ("\\frac{\\pi}{4}", "\\dfrac{\\pi}{4}"),
-    ("(3,\\frac{\\pi}{2})", "\\left( 3, \\frac{\\pi}{2} \\right)"),
-]
-
-# 修改前後都必須維持的判定（防止修壞常見情形）
-UNCHANGED = [
-    ("\\frac{1}{2}", "\\dfrac12", True),
-    ("\\frac{1}{2}", "0.5", True),
-    ("3", "3.0", True),
-    ("100000", "100,000", True),
-    ("12", "13", False),
-    ("\\frac{1}{2}", "\\frac{1}{3}", False),
-    ("\\sqrt{3}", "\\sqrt{2}", False),
-    ("3 apples", "3", True),
-    ("\\text{east}", "\\text{seat}", False),
-    ("abc", "cab", False),
-    ("hours", "minutes", False),
-    ("(1,2)", "(2,1)", False),
-    ("(1,2]", "[1,2)", False),
-]
+from _verifier_cases import FALSE_NEGATIVES, FALSE_POSITIVES, UNCHANGED  # noqa: E402
 
 
 @unittest.skipUnless(HAS_MV, "需要 math_verify")
@@ -87,6 +47,10 @@ class TestVerlIsEquiv(unittest.TestCase):
         self.assertEqual(self.m.compute_score(resp, "2\\sqrt{2}", "default"), 0.0)
         resp_ok = "Thus the answer is \\boxed{\\dfrac{\\sqrt{3}}{2}}."
         self.assertEqual(self.m.compute_score(resp_ok, "\\frac{\\sqrt{3}}{2}", "default"), 1.0)
+
+    def test_compute_score_integer_ground_truth(self):
+        # 標準答案是整數 6：原版與甲因 AttributeError 被吞掉而給 0 分
+        self.assertEqual(self.m.compute_score("so \\boxed{6}", 6, "default"), 1.0)
 
 
 if __name__ == "__main__":
