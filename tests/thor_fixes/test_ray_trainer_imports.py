@@ -24,14 +24,18 @@ def _declared_packages():
     names = set()
     req = os.path.join(REPO, "requirements.txt")
     if os.path.exists(req):
-        for line in open(req, encoding="utf-8"):
+        with open(req, encoding="utf-8") as f:
+            req_lines = f.read().splitlines()
+        for line in req_lines:
             line = line.split("#")[0].strip()
             m = re.match(r"^([A-Za-z0-9_.\-]+)", line)
             if m:
                 names.add(m.group(1).lower().replace("-", "_"))
     pyp = os.path.join(REPO, "pyproject.toml")
     if os.path.exists(pyp):
-        for m in re.finditer(r'"([A-Za-z0-9_.\-]+)\s*[<>=!~\[;"]', open(pyp, encoding="utf-8").read()):
+        with open(pyp, encoding="utf-8") as f:
+            pyp_text = f.read()
+        for m in re.finditer(r'"([A-Za-z0-9_.\-]+)\s*[<>=!~\[;"]', pyp_text):
             names.add(m.group(1).lower().replace("-", "_"))
     return names
 
@@ -79,7 +83,8 @@ class TestRayTrainerImports(unittest.TestCase):
                         if _repo_module_path(mod + "." + nm) is not None:
                             continue
                         if os.path.isfile(path):
-                            text = open(path, encoding="utf-8").read()
+                            with open(path, encoding="utf-8") as f:
+                                text = f.read()
                             if re.search(r"\b%s\b" % re.escape(nm), text):
                                 continue
                         problems.append("第 %d 行：%s 裡找不到 %s" % (node.lineno, mod, nm))
