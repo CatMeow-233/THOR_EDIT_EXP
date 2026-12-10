@@ -409,11 +409,12 @@ class vLLMRollout(BaseRollout):
             # program2output.append([{"code": tool_input, "answer": postproc_observation(observations[idx])} for idx, tool_input in enumerate(tool_inputs)])
             # update samples_info
             for i ,index in enumerate(indices):
+                # 偏移要加上前面各輪已累積的回應長度；遮掉整段環境插入的 observation（含開頭的 '\n```output'）
+                base_offset = len(samples_info[index]['response'])
                 if i in tool_indices:
-                    # 偏移要加上前面各輪已累積的回應長度；observation 以 '\n' + OBS_START 開頭
-                    base = len(samples_info[index]['response'])
-                    mask = [ base + len(responses[i]) + len('\n' + OBS_START), base + len(responses_w_res[i]) ]
-                    samples_info[index]['mask_info'].append(mask)
+                    if len(responses_w_res[i]) > len(responses[i]):  # 通過率分支不接 observation，不產生空區間
+                        mask = [ base_offset + len(responses[i]), base_offset + len(responses_w_res[i]) ]
+                        samples_info[index]['mask_info'].append(mask)
                     samples_info[index]['execution_pass']+=execution_passes[i]
                 samples_info[index]['response']+=responses_w_res[i]
                 samples_info[index]['sequence']+=responses_w_res[i]
