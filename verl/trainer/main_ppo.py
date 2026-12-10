@@ -42,7 +42,6 @@ def main_task(config, compute_score=None):
     pprint(OmegaConf.to_container(config, resolve=True))  # resolve=True will eval symbol values
     OmegaConf.resolve(config)
 
-    breakpoint()
 
     # download the checkpoint from hdfs
     local_path = copy_to_local(config.actor_rollout_ref.model.path)

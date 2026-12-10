@@ -226,7 +226,6 @@ class DataParallelPPOActor(BasePPOActor):
     def update_policy(self, data: DataProto):
         # make sure we are in training mode
         self.actor_module.train()
-        breakpoint()
         temperature = data.meta_info['temperature']  # temperature must be in the data.meta_info to avoid slient error
         
         select_keys = ['responses', 'input_ids', 'attention_mask', 'tool_output_masks', 'position_ids', 'old_log_probs', 'advantages', 'pass_optim_mask']
@@ -235,7 +234,6 @@ class DataParallelPPOActor(BasePPOActor):
         batch = data.select(batch_keys=select_keys).batch
         has_multi_modal_inputs = 'multi_modal_inputs' in data.non_tensor_batch.keys()
 
-        # breakpoint()
         update_steps_per_round = self.config.get("update_steps_per_round", None)
         use_tool_output_mask = self.config.get("use_tool_output_mask", True)
         if update_steps_per_round:

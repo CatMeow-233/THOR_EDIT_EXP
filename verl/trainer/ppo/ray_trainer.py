@@ -1094,7 +1094,6 @@ class RayPPOTrainer(object):
         progress_bar = tqdm(total=self.total_training_steps, initial=self.global_steps, desc="Training Progress")
         
         # 
-        breakpoint()
 
         # we start from step 1
         self.global_steps += 1
@@ -1122,12 +1121,10 @@ class RayPPOTrainer(object):
                     )
                 
                 with _timer("step", timing_raw):
-                    breakpoint()
 
                     # generate a batch
                     with _timer("gen", timing_raw):
                         gen_batch_output = self.actor_rollout_wg.generate_sequences(gen_batch)
-                    breakpoint()
                     if self.config.algorithm.adv_estimator == AdvantageEstimator.REMAX:
                         with _timer("gen_max", timing_raw):
                             gen_baseline_batch = deepcopy(gen_batch)
