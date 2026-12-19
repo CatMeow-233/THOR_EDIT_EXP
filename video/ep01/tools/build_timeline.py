@@ -10,6 +10,8 @@
   1. audio/alignment.json        逐句时间（整轨 audio/voice.wav 的绝对秒数）
   2. audio/01.wav … 08.wav      分段录音：段内按字数比例分配，并吸附到检测到的静音
   3. 估算                          无录音时按 4.7 字/秒 + 标点停顿估算（暂定节奏）
+script/timing.json 里 "timing": "reading" 时不看录音，按字幕阅读时间排（成片无旁白时用）：
+  每条字幕停留 = 基础 + 字数 / 阅读速度，且不短于下限
 """
 import json
 import pathlib
@@ -123,6 +125,48 @@ def layout_estimated(script):
     return scenes, "estimated"
 
 
+# ------------------------------------------------------------------ 按阅读时间（无旁白）
+def read_time(txt, rd):
+    return max(rd["min"], rd["base"] + cjk_len(txt) / rd["cps"])
+
+
+def chunk_texts(text):
+    clauses = split_clauses(text)
+    chunks, cur = [], ""
+    for c in clauses:
+        if cur and cjk_len(cur + c) > MAX_LINE:
+            chunks.append(cur)
+            cur = c
+        else:
+            cur += c
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def layout_reading(script, rd):
+    """每句时长 = 它各条字幕的阅读时间之和；句间留白沿用 timing.json 的停顿（先猜一下等）"""
+    t = 0.0
+    scenes = []
+    for sc in script["scenes"]:
+        start = t
+        t += sc.get("pre", 0.8)
+        lines = []
+        for pi, si, s in iter_sentences(sc):
+            if lines:
+                t += s.get("gap", rd["gap_para"] if si == 0 else rd["gap_sent"])
+            elif "gap" in s:
+                t += s["gap"]
+            ws = [read_time(clean_sub(c), rd) for c in chunk_texts(s["text"])]
+            d = sum(ws)
+            lines.append({"id": s["id"], "para": pi + 1, "text": s["text"], "start": r3(t), "end": r3(t + d), "w": ws})
+            t += d
+        t += sc.get("tail", 1.0)
+        t = round(t * FPS) / FPS
+        scenes.append({"id": sc["id"], "name": sc["name"], "start": r3(start), "end": r3(t), "lines": lines})
+    return scenes, "reading"
+
+
 # ------------------------------------------------------------------ 整轨 + 逐句对齐
 def layout_alignment(script, align):
     scenes = []
@@ -225,21 +269,12 @@ MAX_LINE = 17
 
 
 def subtitle_chunks(line):
-    clauses = split_clauses(line["text"])
-    chunks, cur = [], ""
-    for c in clauses:
-        if cur and cjk_len(cur + c) > MAX_LINE:
-            chunks.append(cur)
-            cur = c
-        else:
-            cur += c
-    if cur:
-        chunks.append(cur)
-    tot = units(line["text"]) or 1
+    chunks = chunk_texts(line["text"])
+    ws = line.pop("w", None) or [units(c) for c in chunks]   # 阅读计时：按各条的阅读时间分配
+    tot = sum(ws) or 1
     t0, dur = line["start"], line["end"] - line["start"]
     acc, out = 0.0, []
-    for c in chunks:
-        u = units(c)
+    for c, u in zip(chunks, ws):
         st = t0 + dur * acc / tot
         acc += u
         en = t0 + dur * acc / tot
@@ -266,7 +301,11 @@ def main():
     script = load_script()
     align = ROOT / "audio" / "alignment.json"
     wavs = [ROOT / "audio" / f"{sc['id']}.wav" for sc in script["scenes"]]
-    if align.exists():
+    timing = json.loads((ROOT / "script" / "timing.json").read_text(encoding="utf-8"))
+    if timing.get("timing") == "reading":
+        scenes, source = layout_reading(script, timing["reading"])
+        audio = None
+    elif align.exists():
         scenes, source = layout_alignment(script, json.loads(align.read_text(encoding="utf-8")))
         audio = {"file": "audio/voice.wav", "offset": 0.0}
     elif all(p.exists() for p in wavs):
@@ -287,14 +326,15 @@ def main():
     duration = scenes[-1]["end"]
     meta = ROOT / "audio" / "voice_meta.json"
     voice = json.loads(meta.read_text(encoding="utf-8")).get("kind") if source == "alignment" and meta.exists() else None
-    narrated = json.loads((ROOT / "script" / "timing.json").read_text(encoding="utf-8")).get("narration_in_mix", True)
+    narrated = timing.get("narration_in_mix", True)
     if not narrated:   # 成片不含旁白：合成配音只用来计时，画面不再标注 AI 合成语音
         voice, audio = None, None
     tl = {
         "title": script["title"], "fps": FPS, "width": 1920, "height": 1080,
         "source": source, "provisional": source == "estimated",
         "narration": bool(narrated),
-        "note": ("成片无旁白：字幕沿用合成配音的逐句时间，音轨只有背景音乐" if not narrated else
+        "note": (("成片无旁白：字幕按阅读时间计时，音轨只有背景音乐" if source == "reading" else
+                  "成片无旁白：字幕沿用合成配音的逐句时间，音轨只有背景音乐") if not narrated else
                  "由合成配音逐句计时" if voice == "synthetic" else
                  "无录音：字幕与锚点为按字数估算的暂定节奏" if source == "estimated" else "由真人录音计时"),
         "voice": voice or ("human" if audio else None),
