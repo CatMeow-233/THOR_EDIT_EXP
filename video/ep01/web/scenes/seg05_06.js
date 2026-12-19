@@ -110,23 +110,6 @@
     C.guess(F, T, K.se('第一次的两倍'), K.s('跟 a 相乘'), '同样调 0.1，为什么 b 的影响是两倍？', 900, 214);
   });
 
-  // ======================================================================== 00 片头预告（复用 06 的画面：答对 → 交换输入 → 还差 0.6）
-  EP.scene('00', (F, T, K, sc) => {
-    const out = 1 - ramp(T, K.dur - 0.25, 0.25);
-    const tOk = K.f('答对了'), tMiss = K.f('还差零点六');
-    const swapStart = K.e('00.1') + 0.25;
-    const swapP = ramp(T, swapStart, 1.1);
-    const swapped = T >= swapStart + 1.2;
-    C.neuron(F, T, {
-      op: out, a: wTex('a', 0.6), b: wTex('b', 1.2), x1: 1, x2: 2, swap: swapP, pos: 0,
-      yhat: swapP > 0 && !swapped ? '\\hat y' : swapped ? '\\hat y=2.4' : '\\hat y=3',
-    });
-    answer(F, 3, out, 1370);
-    const eTex = T >= tMiss - 0.2 ? 'e=0.6' : swapP > 0 ? null : T >= tOk - 0.2 ? 'e=0' : null;
-    if (eTex) F.tex(eTex, NE.out[0] + 64, NE.out[1] + 100, { size: 50, color: eTex === 'e=0' ? COL.fg : COL.red, anchor: 'c', opacity: out });
-    F.text('同一组权重，只交换两个输入', 200, 880, { size: 36, color: COL.sub, opacity: win(T, swapStart, K.dur - 0.25, 0.4, 0.25) });
-  });
-
   // ======================================================================== 06
   EP.scene('06', (F, T, K, sc) => {
     C.chapter(F, T, K, sc);

@@ -42,6 +42,6 @@ case "${1:-help}" in
   precut)  prep; node render/render.mjs --out out/ep01_1080p60_subs.mp4 ${A:+--audio "$A"} ;;
   clean)   prep; node render/render.mjs --out out/ep01_1080p60_clean.mp4 --nosubs ${A:+--audio "$A"} ;;
   final4k) prep; node render/render.mjs --out out/ep01_final_2160p60.mp4 --scale 2 --nosubs ${A:+--audio "$A"} ;;
-  serve)   echo "用浏览器打开：web/index.html（空格播放，←/→ 跳 1 秒，, . 逐帧，0–8 跳段，0 为片头预告）" ;;
+  serve)   echo "用浏览器打开：web/index.html（空格播放，←/→ 跳 1 秒，, . 逐帧，1–8 跳段）" ;;
   *)       sed -n '2,10p' "$0" ;;
 esac

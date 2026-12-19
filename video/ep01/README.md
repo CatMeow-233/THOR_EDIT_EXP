@@ -51,7 +51,7 @@ KaTeX 0.16.22 已随工程放在 `web/vendor/katex`，渲染时不联网。
 ```
 script/   EP01-1218-voiceover.md（口播稿原文）、timing.json（停顿参数）
 tools/    experiment.py（精确分数实验与断言）、build_timeline.py、assemble_audio.py、fonts.py、check_text.py
-web/      engine.js（帧渲染引擎）、scenes/（00 片头预告 + 八段动画）、cover.*（封面）、gen/（生成的时间线与实验数据）
+web/      engine.js（帧渲染引擎）、scenes/（八段动画）、cover.*（封面）、gen/（生成的时间线与实验数据）
 render/   render.mjs（并行渲染 MP4）、stills.mjs（单帧 PNG）、check_frames.mjs（画面自检）
 docs/     voiceover.md/.txt（提词稿）、storyboard.md（导演分镜）、draft.srt、timeline.json、bilibili.md、assets_license.md
 data/     experiment.json（实验输出，可复现）
@@ -182,15 +182,15 @@ VOICE=zf_006 ./make.sh tts     # 换音色（男声 zm_*，女声 zf_*）
 **已完成并经过检查**
 
 - 无旁白、无配乐全片：1080p60，`out/ep01_1080p60_subs.mp4`（字幕 + 画面，静音轨）。
-- 字幕：`docs/draft.srt`，按阅读时间计时（全片 514.02 秒）。
+- 字幕：`docs/draft.srt`，按阅读时间计时（全片 506.72 秒）。
 - 三张关键帧：`out/keyframes/`，3840×2160。
 - 四种封面（A–D，推荐 D）：`out/covers/`，3840×2160，另附 320×180 小图核对。
-- 前 54.40 秒样片（到第 01 段结束）：无旁白、无配乐。
+- 前 47.10 秒样片（第 01 段）：无旁白、无配乐。
 - 完整源码与上面列出的检查脚本。
 
 **代码已就绪、尚未渲染**
 
-- 参数平面片段（06 段末到 07 段结束，372.89–450.40 秒）：新节奏下还没重新渲染。
+- 参数平面片段（06 段末到 07 段结束，365.59–443.10 秒）：新节奏下还没重新渲染。
 - 4K 成片：`./make.sh final4k`。在当前机器上约需全片 1080p 渲染时间的 4 倍。
 
 **缺失或待定**
