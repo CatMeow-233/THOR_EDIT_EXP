@@ -1,3 +1,4 @@
 .cache/
 out/**/*.mp4
 node_modules/
+audio/_mix.wav

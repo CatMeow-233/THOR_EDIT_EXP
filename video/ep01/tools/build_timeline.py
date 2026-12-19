@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""由 script/script.json 生成：
+"""由 script/EP01-1218-voiceover.md（唯一口播稿）+ script/timing.json（节奏参数）生成：
   docs/timeline.json   分段与逐句时间（动画锚点）
   docs/draft.srt       简体中文字幕（每条最多两行，断在语义停顿处）
   docs/voiceover.md    干净提词稿（无时间码、无导演指令、无公式源码）
@@ -8,7 +8,7 @@
 
 计时来源（自动选择，优先级从高到低）：
   1. audio/alignment.json        逐句时间（整轨 audio/voice.wav 的绝对秒数）
-  2. audio/S01.wav … S09.wav     分段录音：段内按字数比例分配，并吸附到检测到的静音
+  2. audio/01.wav … 08.wav      分段录音：段内按字数比例分配，并吸附到检测到的静音
   3. 估算                          无录音时按 4.7 字/秒 + 标点停顿估算（暂定节奏）
 """
 import json
@@ -51,8 +51,43 @@ def r3(x):
     return round(x + 1e-9, 3)
 
 
+VOICEOVER = "EP01-1218-voiceover.md"
+HEAD = re.compile(r"^(\d\d)[　 ]+(.+)$")
+
+
+def split_sentences(par):
+    out = re.findall(r"[^。？！]+[。？！]?", par)
+    return [x.strip() for x in out if x.strip()]
+
+
 def load_script():
-    return json.loads((ROOT / "script" / "script.json").read_text(encoding="utf-8"))
+    """解析口播稿：首行标题；「01　标题」为段落标题（不念）；空行分隔自然段；句子 = 动画锚点"""
+    lines = (ROOT / "script" / VOICEOVER).read_text(encoding="utf-8").splitlines()
+    timing = json.loads((ROOT / "script" / "timing.json").read_text(encoding="utf-8"))
+    title = lines[0].strip()
+    scenes, cur = [], None
+    for ln in lines[1:]:
+        ln = ln.strip()
+        if not ln:
+            continue
+        m = HEAD.match(ln)
+        if m:
+            seg = timing["segments"].get(m.group(1), {})
+            cur = {"id": m.group(1), "name": m.group(2), "pre": seg.get("pre", 1.0), "tail": seg.get("tail", 1.5), "paragraphs": []}
+            scenes.append(cur)
+            continue
+        para = []
+        for t in split_sentences(ln):
+            k = sum(len(p) for p in cur["paragraphs"]) + len(para) + 1
+            s = {"id": f"{cur['id']}.{k}", "text": t}
+            if t in timing["gaps"]:
+                s["gap"] = timing["gaps"][t]
+            para.append(s)
+        cur["paragraphs"].append(para)
+    used = {s["text"] for sc in scenes for p in sc["paragraphs"] for s in p}
+    for g in timing["gaps"]:
+        assert g in used, f"timing.json 中的句子不在口播稿里：{g}"
+    return {"title": title, "scenes": scenes}
 
 
 def iter_sentences(sc):
@@ -79,7 +114,7 @@ def layout_estimated(script):
             t += d
         t += sc.get("tail", 1.0)
         t = round(t * FPS) / FPS
-        scenes.append({"id": sc["id"], "name": sc["name"], "start": r3(start), "end": r3(t), "budget": sc["budget"], "lines": lines})
+        scenes.append({"id": sc["id"], "name": sc["name"], "start": r3(start), "end": r3(t), "lines": lines})
     return scenes, "estimated"
 
 
@@ -92,7 +127,7 @@ def layout_alignment(script, align):
         for pi, si, s in iter_sentences(sc):
             a = align[s["id"]]
             lines.append({"id": s["id"], "para": pi + 1, "text": s["text"], "start": r3(a["start"]), "end": r3(a["end"])})
-        scenes.append({"id": sc["id"], "name": sc["name"], "budget": sc["budget"], "lines": lines,
+        scenes.append({"id": sc["id"], "name": sc["name"], "lines": lines,
                        "pre": sc.get("pre", 0.8), "tail": sc.get("tail", 1.0)})
     for k, sc in enumerate(scenes):
         first = sc["lines"][0]["start"]
@@ -158,7 +193,7 @@ def layout_scene_wavs(script, wavdir):
             ln["start"], ln["end"] = r3(t + pre + ln["start"]), r3(t + pre + ln["end"])
         end = t + pre + dur + sc.get("tail", 1.0)
         end = round(end * FPS) / FPS
-        scenes.append({"id": sc["id"], "name": sc["name"], "start": r3(t), "end": r3(end), "budget": sc["budget"],
+        scenes.append({"id": sc["id"], "name": sc["name"], "start": r3(t), "end": r3(end),
                        "lines": lines, "audio": {"file": f"audio/{sc['id']}.wav", "offset": r3(t + pre)}})
         t = end
     return scenes, "scene-wavs"
@@ -268,8 +303,8 @@ def main():
     md = [f"# {script['title']}", "", "口播提词稿。段落编号在左侧，换行处可换气。", ""]
     txt = [script["title"], ""]
     for sc in script["scenes"]:
-        md += [f"## {sc['id']}", ""]
-        txt += [sc["id"], ""]
+        md += [f"## {sc['id']}　{sc['name']}", ""]
+        txt += [f"{sc['id']}　{sc['name']}", ""]
         for pi, para in enumerate(sc["paragraphs"], 1):
             body = []
             for s in para:
@@ -284,8 +319,7 @@ def main():
     (docs / "voiceover.txt").write_text("\n".join(txt), encoding="utf-8")
     print(f"timeline: source={source} duration={duration:.2f}s frames={tl['frames']} subs={len(subs)}")
     for sc in scenes:
-        b = sc["budget"]
-        print(f"  {sc['id']} {sc['start']:7.2f} – {sc['end']:7.2f}  ({sc['end'] - sc['start']:5.1f}s, 预算 {b[1] - b[0]}s)  {sc['name']}")
+        print(f"  {sc['id']} {sc['start']:7.2f} – {sc['end']:7.2f}  ({sc['end'] - sc['start']:5.1f}s)  {sc['name']}")
 
 
 if __name__ == "__main__":

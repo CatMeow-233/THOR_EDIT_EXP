@@ -94,6 +94,17 @@
       const u0 = unitsOf(l.text.slice(0, after ? i + phrase.length : i));
       return l.start - s0 + (l.end - l.start) * u0 / unitsOf(l.text);
     };
+    /** 在整段口播中按短语定位（短语必须在本段唯一） */
+    K.f = (phrase, after = false) => {
+      const hits = sc.lines.filter(l => l.text.includes(phrase));
+      if (hits.length !== 1) throw new Error(`段 ${sceneId}：短语「${phrase}」出现 ${hits.length} 次`);
+      const l = hits[0];
+      if (l.text.indexOf(phrase) !== l.text.lastIndexOf(phrase)) throw new Error(`段 ${sceneId}：短语「${phrase}」在句内重复`);
+      return K.at(l.id, phrase, after);
+    };
+    /** 包含短语的整句的开始 / 结束 */
+    K.s = phrase => { const l = sc.lines.find(l => l.text.includes(phrase)); if (!l) throw new Error('找不到 ' + phrase); return l.start - s0; };
+    K.se = phrase => { const l = sc.lines.find(l => l.text.includes(phrase)); if (!l) throw new Error('找不到 ' + phrase); return l.end - s0; };
     K.dur = sc.end - sc.start;
     return K;
   }
@@ -324,6 +335,7 @@
       const ts = o.tick || SZ.tick;
       if (lo > 0) {
         for (let k = Math.ceil(xa); k <= Math.floor(xb); k++) if (k) {
+          if (o.xticks && !o.xticks.includes(k)) continue;
           F.line(this.X(k), this.Y(0) - 6, this.X(k), this.Y(0) + 6, { color: COL.axis, width: 2, opacity: lo });
           F.text(k < 0 ? '−' + -k : String(k), this.X(k), this.Y(0) + ts + 12, { size: ts, font: 'mono', color: COL.sub, anchor: 'middle', opacity: lo });
         }
@@ -332,8 +344,8 @@
           F.text(String(k), this.X(0) - 16, this.Y(k) + ts * 0.35, { size: ts, font: 'mono', color: COL.sub, anchor: 'end', opacity: lo });
         }
         if (o.names !== false) {
-          F.tex('x', this.X(xb) - 4, this.Y(0) - 18, { size: 36, color: COL.sub, anchor: 'r', opacity: lo });
-          F.tex('y', this.X(0) + 18, this.Y(yb) + 30, { size: 36, color: COL.sub, opacity: lo });
+          F.tex(o.xname || 'x', this.X(xb) - 4, this.Y(0) - 18, { size: 38, color: COL.sub, anchor: 'r', opacity: lo });
+          F.tex(o.yname || 'y', this.X(0) + 18, this.Y(yb) + 30, { size: 38, color: COL.sub, opacity: lo });
         }
       }
     }
@@ -443,15 +455,32 @@
   /** 预热：测量所有字体与公式，确保渲染时不发生字体回退 */
   async function warmup() {
     const fams = [`400 40px ${FONT.cjk}`, `500 40px ${FONT.cjk}`, `700 40px ${FONT.cjk}`,
-      `400 40px ${FONT.mono}`, `500 40px ${FONT.mono}`, `400 40px ${FONT.latin}`, `500 40px ${FONT.latin}`];
-    await Promise.all(fams.map(f => document.fonts.load(f, '构造示例0123abc')));
-    // 走一遍全片的稀疏帧，强制加载所有 KaTeX 字体
-    for (let t = 0; t < TL.duration; t += 1.0) renderTime(t);
+      `400 40px ${FONT.mono}`, `500 40px ${FONT.mono}`, `400 40px ${FONT.latin}`, `500 40px ${FONT.latin}`,
+      '400 40px KaTeX_Main', 'italic 400 40px KaTeX_Math', '700 40px KaTeX_Main', '400 40px KaTeX_AMS', '400 40px KaTeX_Size1'];
+    await Promise.all(fams.map(f => document.fonts.load(f, '构造示例0123abc+=')));
+    // 稀疏走一遍全片，触发所有 KaTeX 字体加载
+    for (let t = 0; t < TL.duration; t += 0.5) renderTime(t);
     await document.fonts.ready;
+    // 字体就绪后清空测量缓存：否则会沿用回退字体的字宽
+    texCache.clear();
+    ctx2d = null;
+    for (let t = 0; t < TL.duration; t += 0.5) renderTime(t);
+    await document.fonts.ready;
+    texCache.clear();
     renderTime(0);
   }
 
+  /** 静态画面（封面）：fn(F) 绘制后写入舞台 */
+  function drawStatic(fn, bg) {
+    const F = new Frame(0);
+    fn(F);
+    svgEl.innerHTML = `<rect width="1920" height="1080" fill="${bg || COL.bg}"/><defs>${F.defs.join('')}</defs>` + F.svg.join('');
+    htmlEl.innerHTML = F.html.join('');
+    subEl.innerHTML = '';
+  }
+
   window.EP = {
+    Frame, drawStatic,
     W, H, COL, FONT, SZ, SAFE, CAM, E, clamp, lerp, ramp, win, keys, R, fmt, esc,
     Plot, camLerp, eq, eqLayout, eqMorph, eqSeq, node, arrow, measureTex, textWidth,
     scene, mount, renderTime, renderFrame, warmup, TL, SCENES, LINES, cuesFor, OPTS,
