@@ -7,11 +7,14 @@
   EP.scene('01', (F, T, K, sc) => {
     // 片名：左上角短暂排版，同时注明段落
     const tt = 1 - ramp(T, K.s('现在只给我们一个问题') - 0.3, 0.7);   // 第一帧即显示片名
-    F.text('如何尝试构造一个神经网络', 120, 168, { size: 66, weight: 500, ls: '0.02em', opacity: tt });
-    F.text('01　先把感知机放到一边', 122, 226, { size: 34, color: COL.sub, opacity: tt });
-    const bo = 1 - ramp(T, K.s('我想先拿加法'), 0.6);
-    F.rect(1800 - 150, 132, 150, 50, { r: 4, color: COL.axis, width: 1.5, opacity: bo });
-    F.text('构造示例', 1800 - 75, 167, { size: 28, color: COL.sub, anchor: 'middle', opacity: bo });
+    // 片名放在弹幕密集区（顶部约 200 px）以下
+    const TY = 330;
+    F.text('如何尝试构造一个神经网络', 120, TY, { size: 72, weight: 500, ls: '0.02em', opacity: tt });
+    F.text('01　先把感知机放到一边', 122, TY + 70, { size: 40, color: COL.sub, opacity: tt });
+    const bo = Math.min(tt, 1 - ramp(T, K.s('我想先拿加法'), 0.6));
+    const bx = 120 + EP.textWidth('如何尝试构造一个神经网络', 72) * 1.02 + 44;
+    F.rect(bx, TY - 50, 176, 60, { r: 6, fill: COL.bg2, color: COL.axis, width: 2, opacity: bo });
+    F.text('构造示例', bx + 88, TY - 8, { size: 34, color: COL.sub, anchor: 'middle', opacity: bo });
 
     // 感知机、生物神经系统：放到一边
     const tAside = K.f('神经系统', true) + 0.2;
@@ -20,7 +23,7 @@
     const w2 = win(T, K.f('模仿生物'), tAside + 0.6, 0.5, 0.6);
     F.text('感知机', lerp(960, 300, mv), 520, { size: 54, color: COL.sub, anchor: 'middle', opacity: w1 });
     F.text('模仿生物神经系统', lerp(960, 300, mv), 610, { size: 40, color: COL.sub, anchor: 'middle', opacity: w2 });
-    if (mv > 0) F.line(lerp(860, 200, mv), 503, lerp(1060, 400, mv), 503, { color: COL.sub, width: 2, opacity: Math.min(w1, mv) });
+    if (mv > 0) F.line(lerp(860, 200, mv), 503, lerp(1060, 400, mv), 503, { color: COL.sub, width: 3, opacity: Math.min(w1, mv) });
 
     // 数据 → 程序 → 规律
     const tOff = K.f('一加一等于二') - 0.2;
@@ -30,7 +33,7 @@
     const Y = 560;
     F.text('数据', 560, Y + 15, { size: 50, anchor: 'middle', opacity: d });
     EP.arrow(F, 650, Y, 800, Y, { color: COL.sub, opacity: p });
-    F.rect(820, Y - 60, 280, 120, { r: 8, color: COL.sub, width: 2.5, opacity: p });
+    F.rect(820, Y - 60, 280, 120, { r: 8, fill: COL.bg2, color: COL.sub, width: 3, opacity: p });
     F.text('程序', 960, Y + 15, { size: 50, anchor: 'middle', opacity: p });
     EP.arrow(F, 1120, Y, 1270, Y, { color: COL.sub, opacity: g });
     F.text('规律', 1360, Y + 15, { size: 50, anchor: 'middle', opacity: g });
@@ -57,7 +60,7 @@
     // 位移量的下划线
     if (pulse > 0) for (let i = 0; i < 3; i++) {
       const y = C.ROWY[i] - 22, [pp, q] = C.ROWS[i];
-      if (q > 0) F.line(C.NLX(pp), y + 62, C.NLX(pp + q), y + 62, { color: COL.orange, width: 3, opacity: pulse });
+      if (q > 0) F.line(C.NLX(pp), y + 66, C.NLX(pp + q), y + 66, { color: COL.orange, width: 4, opacity: pulse });
     }
   });
 
@@ -94,8 +97,8 @@
     }
     // 位置标签
     const pl = L1.items;
-    F.text('位置 1', pl[0].x + pl[0].m.w / 2, IN.y + 70, { size: 30, color: COL.blue, anchor: 'middle', opacity: cFirst });
-    F.text('位置 2', pl[2].x + pl[2].m.w / 2, IN.y + 70, { size: 30, color: COL.orange, anchor: 'middle', opacity: cSecond });
+    F.text('位置 1', pl[0].x + pl[0].m.w / 2, IN.y + 76, { size: 34, color: COL.blue, anchor: 'middle', opacity: cFirst });
+    F.text('位置 2', pl[2].x + pl[2].m.w / 2, IN.y + 76, { size: 34, color: COL.orange, anchor: 'middle', opacity: cSecond });
 
     // 加号套圈：这里只表示有序输入对
     const tRing = K.f('套了个圈');
@@ -106,15 +109,15 @@
       const len = 2 * Math.PI * rr;
       F.raw(`<circle cx="${pc[0]}" cy="${pc[1]}" r="${rr}" fill="none" stroke="${COL.fg}" stroke-width="5" stroke-dasharray="${len * rp} ${len}" transform="rotate(-90 ${pc[0]} ${pc[1]})"/>`);
     }
-    const nt = ramp(T, K.f('只表示'), 0.6);
-    F.line(pc[0] + 30, pc[1] - 36, pc[0] + 90, pc[1] - 120, { color: COL.sub, width: 1.5, opacity: nt });
-    F.text('这里只表示有序输入对', pc[0] + 96, pc[1] - 128, { size: 30, color: COL.sub, opacity: nt });
+    const nt = win(T, K.f('只表示'), K.f('程序收到'), 0.6, 0.6);
+    F.line(pc[0] + 30, pc[1] - 36, pc[0] + 90, pc[1] - 120, { color: COL.sub, width: 2, opacity: nt });
+    F.text('这里只表示有序输入对', pc[0] + 96, pc[1] - 128, { size: 36, color: COL.sub, opacity: nt });
 
     // 程序框
     const tGive = K.f('交给程序');
     const bo = ramp(T, tGive, 0.5);
     EP.arrow(F, IN.x + 175, IN.y - 22, BOX.x - 14, IN.y - 22, { color: COL.sub, opacity: bo, p: ramp(T, tGive, 0.6) });
-    F.rect(BOX.x, BOX.y, BOX.w, BOX.h, { r: 10, color: COL.fg, width: 2.5, opacity: bo });
+    F.rect(BOX.x, BOX.y, BOX.w, BOX.h, { r: 10, fill: COL.bg2, color: COL.fg, width: 3, opacity: bo });
     const tF = K.f('叫作 F');
     F.text('程序', BOX.x + BOX.w / 2, BOX.y + 112, { size: 52, anchor: 'middle', opacity: bo * (1 - ramp(T, K.f('直接写进代码'), 0.4)) * (1 - ramp(T, tF, 0.4)) });
     // 把 1+2 写进代码：计算机替我算完了
@@ -123,12 +126,12 @@
     F.text('return 1 + 2', BOX.x + BOX.w / 2, BOX.y + 108, { font: 'mono', size: 36, anchor: 'middle', opacity: co });
     const plusX = BOX.x + BOX.w / 2 + EP.textWidth('return 1 ', 36, 'mono') - EP.textWidth('return 1 + 2', 36, 'mono') / 2 + EP.textWidth('+', 36, 'mono') / 2;
     const ro = win(T, K.f('替我算完了'), tRing - 0.1, 0.4, 0.5);
-    F.circle(plusX, BOX.y + 96, 26, { color: COL.red, width: 3, opacity: ro });
+    F.circle(plusX, BOX.y + 96, 26, { color: COL.red, width: 4, opacity: ro });
     F.text('?', BOX.x + BOX.w + 30, BOX.y - 10, { font: 'latin', size: 60, weight: 500, color: COL.sub, opacity: win(T, K.f('学了个什么'), tRing, 0.4, 0.5) });
     // F
     const fo = ramp(T, tF, 0.5);
     F.tex('F', BOX.x + BOX.w / 2, BOX.y + 118, { size: 80, anchor: 'c', opacity: fo });
-    F.text('只接收 (1, 2)', BOX.x + BOX.w / 2, BOX.y + BOX.h + 50, { size: 30, color: COL.sub, anchor: 'middle', opacity: ramp(T, tF + 0.6, 0.6) });
+    F.text('只接收 (1, 2)', BOX.x + BOX.w / 2, BOX.y + BOX.h + 56, { size: 36, color: COL.sub, anchor: 'middle', opacity: ramp(T, tF + 0.6, 0.6) });
     const tQ = K.f('里面该写什么');
     F.text('?', BOX.x + BOX.w / 2 + 70, BOX.y + 80, { font: 'latin', size: 54, weight: 500, color: COL.sub, opacity: ramp(T, tQ, 0.5) });
 
@@ -140,16 +143,16 @@
     F.tex('3', OUTX + 10, IN.y, { size: IN.size, opacity: three });
     const tPred = K.f('预测');
     F.tex('\\hat y', OUTX + 4, IN.y, { size: IN.size, opacity: ramp(T, tPred, 0.5) });
-    F.text('预测', OUTX + 26, IN.y + 70, { size: 30, color: COL.sub, anchor: 'middle', opacity: ramp(T, tPred + 0.2, 0.5) });
+    F.text('预测', OUTX + 26, IN.y + 76, { size: 36, color: COL.sub, anchor: 'middle', opacity: ramp(T, tPred + 0.2, 0.5) });
     // 答案放在另一边（监督信号），不流入输入
     const tAns = K.f('至于三');
     const ao = ramp(T, tAns, 0.6);
-    F.line(DIV, 380, DIV, 780, { color: COL.axis, width: 2, dash: '8 10', opacity: ao });
+    F.line(DIV, 380, DIV, 780, { color: COL.axis, width: 3, dash: '10 12', opacity: ao });
     F.tex('3', ANS, IN.y, { size: IN.size, anchor: 'c', opacity: ao });
-    F.text('答案 y', ANS, IN.y - 120, { size: 32, color: COL.sub, anchor: 'middle', opacity: ao });
-    F.text('只用于对照', ANS, IN.y + 70, { size: 28, color: COL.sub, anchor: 'middle', opacity: ramp(T, tAns + 0.5, 0.5) });
-    const cmp = ramp(T, K.f('拿出来对'), 0.6);
-    F.path(`M${OUTX + 30},${IN.y + 100} Q${(OUTX + ANS) / 2},${IN.y + 170} ${ANS - 10},${IN.y + 100}`, { color: COL.sub, width: 2, dash: '6 8', opacity: cmp });
-    F.text('答完再对照', (OUTX + ANS) / 2, IN.y + 185, { size: 28, color: COL.sub, anchor: 'middle', opacity: cmp });
+    F.text('答案 y', ANS, IN.y - 124, { size: 38, color: COL.sub, anchor: 'middle', opacity: ao });
+    F.text('只用于对照', ANS, IN.y + 76, { size: 36, color: COL.sub, anchor: 'middle', opacity: win(T, tAns + 0.5, tF, 0.5, 0.6) });
+    const cmp = win(T, K.f('拿出来对'), tF, 0.6, 0.6);
+    F.path(`M${OUTX + 30},${IN.y + 100} Q${(OUTX + ANS) / 2},${IN.y + 170} ${ANS - 10},${IN.y + 100}`, { color: COL.sub, width: 3, dash: '8 10', opacity: cmp });
+    F.text('答完再对照', (OUTX + ANS) / 2, IN.y + 196, { size: 36, color: COL.sub, anchor: 'middle', opacity: cmp });
   });
 })();

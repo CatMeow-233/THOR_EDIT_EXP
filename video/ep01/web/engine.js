@@ -15,7 +15,7 @@
     mono: "'JBMono', 'JetBrains Mono', 'NotoSC', monospace",   // 等宽里混入中文时用 Noto，不回退到系统字体
   };
   // 字号（1080p 基准）
-  const SZ = { chapter: 72, formula: 58, formulaS: 50, body: 42, small: 34, tick: 30, sub: 44 };
+  const SZ = { chapter: 72, formula: 58, formulaS: 50, body: 42, small: 34, tick: 32, sub: 44 };
   // 安全区：左右 120，顶部避开弹幕，底部 150 留给字幕
   const SAFE = { l: 120, r: W - 120, t: 96, b: H - 150 };
 
@@ -344,8 +344,9 @@
           F.text(String(k), this.X(0) - 16, this.Y(k) + ts * 0.35, { size: ts, font: 'mono', color: COL.sub, anchor: 'end', opacity: lo });
         }
         if (o.names !== false) {
-          F.tex(o.xname || 'x', this.X(xb) - 4, this.Y(0) - 18, { size: 38, color: COL.sub, anchor: 'r', opacity: lo });
-          F.tex(o.yname || 'y', this.X(0) + 18, this.Y(yb) + 30, { size: 38, color: COL.sub, opacity: lo });
+          F.tex(o.xname || 'x', this.X(xb) - 4, this.Y(0) - 18, { size: 42, color: COL.sub, anchor: 'r', opacity: lo, kind: 'label' });
+          if (o.ynameLeft) F.tex(o.yname || 'y', this.X(0) - 16, this.Y(yb) + 30, { size: 42, color: COL.sub, anchor: 'r', opacity: lo, kind: 'label' });
+          else F.tex(o.yname || 'y', this.X(0) + 18, this.Y(yb) + 30, { size: 42, color: COL.sub, opacity: lo, kind: 'label' });
         }
       }
     }
@@ -443,7 +444,8 @@
     if (TL.voice !== 'synthetic') return;
     const D = TL.duration;
     const o = t < 8 ? Math.min(1, (8 - t) / 0.6) : t > D - 6 ? Math.min(1, (t - (D - 6)) / 0.6) : 0;
-    if (o > 0) F.text('旁白为 AI 合成语音', 1800, 226, { size: 28, color: COL.sub, anchor: 'end', opacity: o });
+    // 右下、字幕区上方（顶部是弹幕最密的区域）
+    if (o > 0) F.text('旁白为 AI 合成语音', 1800, 900, { size: 34, color: COL.sub, anchor: 'end', opacity: o });
   }
 
   /** 渲染时间 t（秒）。返回当前场景 id */

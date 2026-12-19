@@ -3,6 +3,8 @@
 //   2. 文字与公式越出安全区（左右 120 px 内、顶部 90 px、底部字幕区 150 px）
 //   3. 两段清晰可见的文字/公式互相重叠
 //   4. 首尾帧、每个段落交界前后与转场中点是否为空画面（黑帧）
+//   5. 字号下限：说明文字 ≥ 34 px，等宽数字/刻度 ≥ 32 px，公式 ≥ 50 px，标签式公式 ≥ 40 px（1080p 下）
+//   6. 弹幕区：画面顶部 200 px 内不放可见文字
 // 用法：node render/check_frames.mjs [--step 0.25]
 import { createRequire } from 'module';
 import path from 'path';
@@ -26,6 +28,7 @@ const TL = await page.evaluate(() => EP.TL);
 
 const probe = () => {
   const SAFE = { l: 112, r: 1808, t: 88, b: 930 };
+  const DANMAKU = 200, MIN_TEXT = 34, MIN_MONO = 32, MIN_TEX = 50, MIN_LABEL = 40;   // 标签式公式（变量名、权重框）≥ 40
   const items = [];
   const vis = el => {
     let o = 1, e = el;
@@ -34,15 +37,22 @@ const probe = () => {
   };
   document.querySelectorAll('.stage .html > div').forEach(el => {
     const r = el.querySelector('.katex') ? el.querySelector('.katex').getBoundingClientRect() : el.getBoundingClientRect();
-    items.push({ kind: el.classList.contains('tex') ? 'tex' : 'note', txt: el.textContent.slice(0, 40), r, o: vis(el) });
+
+    items.push({ kind: el.classList.contains('tex') ? 'tex' : 'note', txt: el.textContent.slice(0, 40), r, o: vis(el),
+      size: parseFloat(getComputedStyle(el).fontSize), mono: false, label: el.dataset.kind === 'label' });
   });
   document.querySelectorAll('.stage svg text').forEach(el => {
-    items.push({ kind: 'text', txt: el.textContent.slice(0, 40), r: el.getBoundingClientRect(), o: vis(el) });
+    const cs = getComputedStyle(el);
+    items.push({ kind: 'text', txt: el.textContent.slice(0, 40), r: el.getBoundingClientRect(), o: vis(el),
+      size: parseFloat(cs.fontSize), mono: /JBMono/.test(cs.fontFamily) });
   });
-  const out = { katexErr: document.querySelectorAll('.katex-error').length, unsafe: [], overlap: [] };
+  const out = { katexErr: document.querySelectorAll('.katex-error').length, unsafe: [], overlap: [], small: [], top: [] };
   const vis6 = items.filter(i => i.o >= 0.6 && i.r.width > 0);
   for (const i of vis6) {
     const { left, right, top, bottom } = i.r;
+    const min = i.kind === 'tex' ? (i.label ? MIN_LABEL : MIN_TEX) : i.mono ? MIN_MONO : MIN_TEXT;
+    if (i.size < min - 0.5) out.small.push(`${i.kind}「${i.txt}」 ${i.size.toFixed(0)}px`);
+    if (top < DANMAKU) out.top.push(`${i.kind}「${i.txt}」`);
     if (left < SAFE.l - 1 || right > SAFE.r + 1 || top < SAFE.t || bottom > SAFE.b) out.unsafe.push(`${i.kind}「${i.txt}」 [${left.toFixed(0)},${top.toFixed(0)},${right.toFixed(0)},${bottom.toFixed(0)}]`);
   }
   for (let a = 0; a < vis6.length; a++) for (let b = a + 1; b < vis6.length; b++) {
@@ -68,6 +78,8 @@ for (let t = 0; t < TL.duration; t += step) {
   n++;
   if (r.katexErr) add('KaTeX 报错', `${sc} t=${t.toFixed(2)}`);
   for (const u of r.unsafe) add('越出安全区 ' + u.replace(/\[.*\]/, ''), `${sc}@${(t - TL.scenes.find(s => s.id === sc).start).toFixed(1)}`);
+  for (const u of r.small) add('字号过小 ' + u, `${sc}@${(t - TL.scenes.find(s => s.id === sc).start).toFixed(1)}`);
+  for (const u of r.top) add('进入弹幕区 ' + u, `${sc}@${(t - TL.scenes.find(s => s.id === sc).start).toFixed(1)}`);
   for (const o of r.overlap) add('重叠 ' + o, `${sc}@${(t - TL.scenes.find(s => s.id === sc).start).toFixed(1)}`);
 }
 // 黑帧：首尾帧、段落交界 ±0.3 s、每段中点
