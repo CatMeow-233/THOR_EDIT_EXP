@@ -10,9 +10,11 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { ensureFonts } from './fontguard.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+ensureFonts(ROOT);
 
 const argv = process.argv.slice(2);
 const get = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };

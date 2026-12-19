@@ -119,6 +119,16 @@ if long_subs:
 else:
     ok(f"{len(tl['subs'])} 条字幕均不超过两行")
 
+# 9. 字幕与画面用字全部在子集字体里（否则浏览器会换用系统字体，字形不统一）
+sys.path.insert(0, str(ROOT / "tools"))
+import fonts as _fonts  # noqa: E402
+gaps = _fonts.coverage_gaps()
+if gaps:
+    fail("子集字体缺字（运行 python3 tools/fonts.py）：" + "; ".join(f"{k} 缺 {v[:30]}" for k, v in gaps.items()))
+else:
+    sub_chars = {c for s in tl["subs"] for c in s["text"] if not c.isspace()}
+    ok(f"字幕 {len(sub_chars)} 个字与全部画面文字都在子集字体中，字形统一")
+
 # 7 视频元数据
 for mp4 in sorted((ROOT / "out").rglob("*.mp4")):
     meta = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(mp4)], capture_output=True, text=True).stdout

@@ -8,9 +8,11 @@ import { createRequire } from 'module';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { ensureFonts } from './fontguard.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+ensureFonts(ROOT);
 const argv = process.argv.slice(2);
 const step = parseFloat(argv[argv.indexOf('--step') + 1] || '0.25') || 0.25;
 
@@ -84,7 +86,33 @@ for (const t of pts) {
   }, buf.toString('base64'));
   if (lit < 40) { black++; add('疑似空画面', `t=${t.toFixed(2)}（亮像素 ${lit}）`); }
 }
+// 实际用到的字体：每条字幕中点 + 每句话中点的全部文字节点。只要有一个字落到非自带字体（系统回退），就算字形不统一。
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+const fontPts = [...TL.subs.map(s => [(s.start + s.end) / 2, true]),
+  ...TL.scenes.flatMap(sc => sc.lines.map(l => [(l.start + l.end) / 2, false]))];
+const fallback = new Map();
+let fontNodes = 0;
+for (const [t, onlySub] of fontPts) {
+  await page.evaluate(t => EP.renderTime(t), t);
+  const { root } = await cdp.send('DOM.getDocument', { depth: 1 });
+  const sel = onlySub ? '.stage .sub' : '.stage .sub, .stage svg text, .stage .html .note, .stage .html .katex';
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel });
+  for (const id of nodeIds) {
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId: id });
+    fontNodes++;
+    for (const f of fonts) if (!f.isCustomFont && f.glyphCount > 0) {
+      const { outerHTML } = await cdp.send('DOM.getOuterHTML', { nodeId: id });
+      const txt = outerHTML.replace(/<[^>]+>/g, '').slice(0, 24);
+      const k = `${f.familyName}（${onlySub ? '字幕' : '画面'}）`;
+      if (!fallback.has(k)) fallback.set(k, new Set());
+      fallback.get(k).add(txt);
+    }
+  }
+}
+for (const [k, v] of fallback) add('字形回退到系统字体 ' + k, [...v].map(x => '「' + x + '」').join(''));
 await browser.close();
+console.log(`字体：检查 ${fontNodes} 个文字节点（${TL.subs.length} 条字幕 + 每句中点的画面文字），${fallback.size ? '有回退' : '全部使用工程自带字体'}`);
 console.log(`检查 ${n} 个采样帧（步长 ${step} s）+ ${pts.length} 个黑帧采样点`);
 if (errors.length) console.log(errors.join('\n'));
 for (const [k, v] of issues) console.log(`✗ ${k}  ×${v.length}  例：${v.slice(0, 4).join('，')}`);

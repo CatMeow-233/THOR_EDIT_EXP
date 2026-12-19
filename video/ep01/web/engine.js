@@ -12,7 +12,7 @@
   const FONT = {
     cjk: "'NotoSC', 'Noto Sans SC', 'Source Han Sans SC', sans-serif",
     latin: "'InterV', 'Inter', 'NotoSC', sans-serif",
-    mono: "'JBMono', 'JetBrains Mono', monospace",
+    mono: "'JBMono', 'JetBrains Mono', 'NotoSC', monospace",   // 等宽里混入中文时用 Noto，不回退到系统字体
   };
   // 字号（1080p 基准）
   const SZ = { chapter: 72, formula: 58, formulaS: 50, body: 42, small: 34, tick: 30, sub: 44 };

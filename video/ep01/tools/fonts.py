@@ -64,7 +64,32 @@ def used_chars():
     return {c for c in chars if c.isprintable() or c == "　"}
 
 
+CJK_RE = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
+
+
+def coverage_gaps():
+    """已生成的子集字体是否覆盖当前用字：Noto 查中文、全角与 ASCII，Inter / JetBrains Mono 查 ASCII。"""
+    chars = {c for c in used_chars() if not c.isspace()}
+    gaps = {}
+    for name, _, _ in FONTS:
+        f = OUT / f"{name}.subset.woff2"
+        if not f.exists():
+            gaps[name] = "（子集文件不存在）"
+            continue
+        cmap = TTFont(str(f)).getBestCmap()
+        want = {c for c in chars if c.isascii() or (name.startswith("Noto") and CJK_RE.match(c))}
+        miss = "".join(sorted(c for c in want if ord(c) not in cmap))
+        if miss:
+            gaps[name] = miss
+    return gaps
+
+
 def main():
+    if "--check" in sys.argv:
+        gaps = coverage_gaps()
+        for k, v in gaps.items():
+            print(f"  ✗ {k} 缺 {len(v)} 字：{v[:60]}")
+        sys.exit(1 if gaps else 0)
     OUT.mkdir(parents=True, exist_ok=True)
     chars = used_chars()
     cjk = {c for c in chars if re.match(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]", c)}
