@@ -5,14 +5,12 @@
  "height": 1080,
  "source": "alignment",
  "provisional": false,
- "note": "由合成配音逐句计时",
- "voice": "synthetic",
+ "narration": false,
+ "note": "成片无旁白：字幕沿用合成配音的逐句时间，音轨只有背景音乐",
+ "voice": null,
  "duration": 558.6,
  "frames": 33516,
- "audio": {
-  "file": "audio/voice.wav",
-  "offset": 0.0
- },
+ "audio": null,
  "scenes": [
   {
    "id": "00",
