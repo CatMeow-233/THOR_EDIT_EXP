@@ -280,10 +280,14 @@ def main():
     for a, b in zip(subs, subs[1:]):
         a["end"] = r3(min(a["end"], b["start"] - 1 / FPS))
     duration = scenes[-1]["end"]
+    meta = ROOT / "audio" / "voice_meta.json"
+    voice = json.loads(meta.read_text(encoding="utf-8")).get("kind") if source == "alignment" and meta.exists() else None
     tl = {
         "title": script["title"], "fps": FPS, "width": 1920, "height": 1080,
         "source": source, "provisional": source == "estimated",
-        "note": "无真人录音：字幕与锚点为按字数估算的暂定节奏" if source == "estimated" else "由真人录音计时",
+        "note": ("由合成配音逐句计时" if voice == "synthetic" else
+                 "无录音：字幕与锚点为按字数估算的暂定节奏" if source == "estimated" else "由真人录音计时"),
+        "voice": voice or ("human" if audio else None),
         "duration": r3(duration), "frames": int(round(duration * FPS)),
         "audio": audio, "scenes": scenes, "subs": subs,
     }

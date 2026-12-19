@@ -1,0 +1,10 @@
+{
+ "kind": "synthetic",
+ "model": "hexgrad/Kokoro-82M-v1.1-zh",
+ "license": "Apache-2.0",
+ "voice": "zm_011",
+ "speed": 1.0,
+ "duration": 540.82,
+ "sentences": 118,
+ "note": "AI 合成语音；逐句合成后按口播稿停顿拼接，未做变速。"
+}

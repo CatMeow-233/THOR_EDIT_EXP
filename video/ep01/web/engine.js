@@ -438,6 +438,14 @@
     subEl.innerHTML = s ? `<div class="sub">${esc(s.text).replace(/\n/g, '<br>')}</div>` : '';
   }
 
+  /** 旁白为合成语音时，片头 8 秒与片尾 6 秒显式标注（《人工智能生成合成内容标识办法》）。真人录音时不显示。 */
+  function aiVoiceLabel(F, t) {
+    if (TL.voice !== 'synthetic') return;
+    const D = TL.duration;
+    const o = t < 8 ? Math.min(1, (8 - t) / 0.6) : t > D - 6 ? Math.min(1, (t - (D - 6)) / 0.6) : 0;
+    if (o > 0) F.text('旁白为 AI 合成语音', 1800, 226, { size: 28, color: COL.sub, anchor: 'end', opacity: o });
+  }
+
   /** 渲染时间 t（秒）。返回当前场景 id */
   function renderTime(t) {
     const sc = sceneAt(t);
@@ -445,6 +453,7 @@
     const T = t - sc.start;
     const fn = REG[sc.id];
     if (fn) fn(F, T, cuesFor(sc.id), sc);
+    aiVoiceLabel(F, t);
     svgEl.innerHTML = `<rect width="1920" height="1080" fill="${COL.bg}"/><defs>${F.defs.join('')}</defs>` + F.svg.join('');
     htmlEl.innerHTML = F.html.join('');
     drawSubs(t);

@@ -1,4 +1,6 @@
 .cache/
-out/**/*.mp4
-node_modules/
+audio/*.wav
 audio/_mix.wav
+audio/voice_check.json
+node_modules/
+out/**/*.mp4
