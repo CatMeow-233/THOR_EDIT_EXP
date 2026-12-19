@@ -1,0 +1,5 @@
+train overlap 5 0
+train overlap 10 0
+明月照青山 0
+春風入小樓 0
+no shared characters (np.int64(920), np.int64(0), 1052)

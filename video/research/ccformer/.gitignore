@@ -1,0 +1,3 @@
+__pycache__/
+pkg/*.npz
+!pkg/data.npz

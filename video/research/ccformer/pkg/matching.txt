@@ -1,0 +1,12 @@
+full random (np.int64(1044), np.int64(0), 1198)
+full same final (np.int64(743), np.int64(0), 894)
+full exact 0 2396 distinct 2144
+off random (np.int64(1045), np.int64(0), 1198)
+off same final (np.int64(735), np.int64(0), 894)
+off exact 0 2396 distinct 2196
+ramp random (np.int64(1046), np.int64(0), 1198)
+ramp same final (np.int64(741), np.int64(0), 894)
+ramp exact 0 2396 distinct 2141
+cycle random (np.int64(1048), np.int64(0), 1198)
+cycle same final (np.int64(743), np.int64(0), 894)
+cycle exact 0 2396 distinct 2172
