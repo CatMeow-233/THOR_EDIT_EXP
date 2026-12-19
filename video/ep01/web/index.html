@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>如何尝试构造一个神经网络 · 预览</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap"><div class="stage" id="stage"></div></div>
+<div class="ui" id="ui">
+  <div class="row">
+    <button id="play">播放</button>
+    <button id="prev" title="上一帧（,）">◀ 帧</button>
+    <button id="next" title="下一帧（.）">帧 ▶</button>
+    <span class="time" id="time">00:00.000 / 00:00</span>
+    <input type="range" id="seek" min="0" max="1000" step="1" value="0">
+    <button id="subs" class="on">字幕</button>
+    <span class="scn" id="scn"></span>
+  </div>
+  <div class="marks" id="marks"></div>
+  <div class="row" id="scenes"></div>
+</div>
+<script src="vendor/katex/katex.min.js"></script>
+<script src="gen/timeline.js"></script>
+<script src="gen/data.js"></script>
+<script src="engine.js"></script>
+<script src="scenes/s01_s02.js"></script>
+<script src="scenes/s03_s04.js"></script>
+<script src="scenes/s05_s06.js"></script>
+<script src="scenes/s07.js"></script>
+<script src="scenes/s08_s09.js"></script>
+<script src="player.js"></script>
+</body>
+</html>
