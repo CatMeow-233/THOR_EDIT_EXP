@@ -1,5 +1,6 @@
 {
  "narration_in_mix": false,
+ "music_in_mix": false,
  "timing": "reading",
  "reading": {
   "cps": 6.0,
@@ -9,7 +10,7 @@
   "gap_para": 0.6,
   "note": "字幕阅读计时：每条停留 = base + 字数/cps（数字、字母按 0.55 字），不短于 min 秒；gap_sent/gap_para 为同段句间、段落间留白"
  },
- "note": "节奏参数（不含口播文字）。pre=段首留白，tail=段尾停留，gap=该句之前的额外留白（按句子原文匹配）。录音到位后以录音为准。 gaps_by_id 按句子编号覆盖（00 片头预告复用了 06 的原句）。「先猜一下」的停顿也写在 gaps 里。 narration_in_mix=false：成片不含旁白，音轨只有背景音乐。timing=reading：字幕按阅读时间排，不再看合成配音的句长（参数见 reading）。",
+ "note": "节奏参数（不含口播文字）。pre=段首留白，tail=段尾停留，gap=该句之前的额外留白（按句子原文匹配）。录音到位后以录音为准。 gaps_by_id 按句子编号覆盖（00 片头预告复用了 06 的原句）。「先猜一下」的停顿也写在 gaps 里。 narration_in_mix=false：成片不含旁白。music_in_mix=false：成片不含配乐（配乐后面另选），两项都为 false 时成片是静音轨。timing=reading：字幕按阅读时间排，不再看合成配音的句长（参数见 reading）。",
  "segments": {
   "00": {
    "pre": 0.6,

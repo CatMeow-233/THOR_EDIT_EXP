@@ -4,16 +4,21 @@
 #   check      数学断言 + 时间线 + 文本合规 + 整片画面自检
 #   stills     三张关键帧与三张封面（3840×2160 PNG）
 #   preview    前 60 秒样片（1080p60，带暂定字幕）
-#   precut     全片（1080p60，带字幕；音轨为 audio/_mix.wav：当前只有背景音乐）
+#   precut     全片（1080p60，带字幕；当前无旁白、无配乐，音轨为静音）
 #   clean      全片纯画面版（1080p60，无字幕）
 #   final4k    全片 3840×2160 60 fps（无字幕）
 #   serve      打印本地预览页面地址（直接用浏览器打开 web/index.html 也可以）
 set -euo pipefail
 cd "$(dirname "$0")"
-# 音轨用 audio/_mix.wav（tools/bgm.py 生成；timing.json 里 narration_in_mix=false 时只有背景音乐）
-# 时间线改过而混音没更新时，先重混背景音，避免音画错位
-[ -z "${AUDIO:-}" ] && { [ ! -f audio/_mix.wav ] || [ docs/timeline.json -nt audio/_mix.wav ]; } && python3 tools/bgm.py
-A="${AUDIO:-}"; [ -z "$A" ] && [ -f audio/_mix.wav ] && A=audio/_mix.wav; [ -z "$A" ] && [ -f audio/voice.wav ] && A=audio/voice.wav
+# 音轨：script/timing.json 的 narration_in_mix（旁白）和 music_in_mix（配乐）都为 false 时，成片是静音轨。
+# 否则用 audio/_mix.wav（tools/bgm.py 生成）；时间线改过而混音没更新时先重混，避免音画错位。
+# 也可以用 AUDIO=路径 直接指定一条音轨（例如自己选好的配乐）。
+SOUND=$(python3 -c "import json;t=json.load(open('script/timing.json'));print(int(bool(t.get('narration_in_mix',True) or t.get('music_in_mix',True))))")
+A="${AUDIO:-}"
+if [ "$SOUND" = 1 ] && [ -z "$A" ]; then
+  { [ ! -f audio/_mix.wav ] || [ docs/timeline.json -nt audio/_mix.wav ]; } && python3 tools/bgm.py
+  [ -f audio/_mix.wav ] && A=audio/_mix.wav
+fi
 prep() {
   python3 tools/experiment.py
   python3 tools/build_timeline.py

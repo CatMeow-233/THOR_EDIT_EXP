@@ -182,8 +182,15 @@ def measure(src):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-mix", action="store_true")
+    ap.add_argument("--force", action="store_true", help="music_in_mix=false 时仍然生成")
     args = ap.parse_args()
     tl = json.loads((ROOT / "docs" / "timeline.json").read_text(encoding="utf-8"))
+    timing = json.loads((ROOT / "script" / "timing.json").read_text(encoding="utf-8"))
+    if not timing.get("music_in_mix", True) and not args.force:
+        # 配乐已关闭（后面另选）：不生成，也不留下旧的混音
+        (ROOT / "audio" / "_mix.wav").unlink(missing_ok=True)
+        print("script/timing.json 里 music_in_mix=false：不生成配乐（加 --force 可试听本工具合成的铺底）")
+        return 0
     x = synth(tl)
     raw = ROOT / "audio" / "_bgm_raw.wav"
     ffmpeg_write(x, raw, "lowpass=f=3200:p=1,highpass=f=45")

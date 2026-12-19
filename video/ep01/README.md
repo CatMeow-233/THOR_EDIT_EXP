@@ -5,17 +5,17 @@
 ## 一键命令
 
 ```bash
-./make.sh tts        # 合成语音只用来给字幕计时 → 逐句时间 → 重混背景音（见下文「字幕计时」）
-./make.sh bgm        # 重新生成原创背景音乐 audio/_mix.wav
+./make.sh tts        # 合成语音计时（备用，当前未使用，见下文）
+./make.sh bgm        # 本工程自带的合成铺底（当前关闭：timing.json 的 music_in_mix=false）
 ./make.sh check      # 数学断言 → 生成时间线/字幕/提词稿 → 字体子集 → 文本合规检查 → 整片画面自检
 ./make.sh stills     # 3 张关键帧 + 4 张封面（3840×2160 PNG）
 ./make.sh preview    # 前 60 秒样片（1920×1080 60 fps）
-./make.sh precut     # 全片，带字幕，音轨为背景音乐
+./make.sh precut     # 全片，带字幕；当前无旁白、无配乐，音轨为静音
 ./make.sh clean      # 全片纯画面版（无字幕）
 ./make.sh final4k    # 3840×2160 60 fps 成片（无字幕）
 ```
 
-交互预览：用浏览器直接打开 `web/index.html`。空格播放，←/→ 跳 1 秒，`,` `.` 逐帧，数字 1–8 跳到对应段落，右下角可开关字幕。地址参数：`?t=120` 从 120 秒开始，`&subs=0` 关字幕，`&audio=audio/_mix.wav` 同步试听背景音乐。
+交互预览：用浏览器直接打开 `web/index.html`。空格播放，←/→ 跳 1 秒，`,` `.` 逐帧，数字 1–8 跳到对应段落，右下角可开关字幕。地址参数：`?t=120` 从 120 秒开始，`&subs=0` 关字幕，`&audio=路径` 同步试听一条音轨（例如选好的配乐）。
 
 单独渲染一段：`node render/render.mjs --out out/clip.mp4 --from seg06 --to seg07`，即第 06 段开头到第 07 段结尾（`--from`/`--to` 也接受秒数）。
 
@@ -65,13 +65,12 @@ audio/    放真人录音的地方
 
 时间线的来源按优先级自动选择：`audio/alignment.json`（逐句时间）> `audio/01.wav…08.wav`（分段录音）> 估算。估算时每秒 4.7 个字，再加上标点停顿和 `script/timing.json` 里设定的额外停顿，`docs/timeline.json` 里会标 `provisional: true`。
 
-## 背景音乐
+## 配乐（当前：没有，后面另选）
 
-`tools/bgm.py` 按时间线用正弦波合成原创铺底音乐（不含任何采样或第三方素材，授权见 `docs/assets_license.md`）：
-- 每段一轮慢速和弦（约 8 秒一换），00 片头预告用一个悬着的和弦；
-- 稀疏轻音只取和弦音，句间停顿处（含「先猜一下」）稍多；
-- 成片无旁白：响度归一到 -18 LUFS，写成 `audio/_mix.wav`（双声道），`make.sh` 渲染时使用；时间线变了会自动重混；
-- 如果以后加回旁白（`script/timing.json` 的 `narration_in_mix` 改为 true），会自动在说话时压低 9 dB 并与人声混到 -16 LUFS。
+成片目前是静音轨：`script/timing.json` 里 `narration_in_mix`（旁白）和 `music_in_mix`（配乐）都是 false。
+
+- 选好配乐以后：`AUDIO=你的音乐文件 ./make.sh precut`，并把曲名、作者、来源、授权写进 `docs/assets_license.md`。
+- `tools/bgm.py` 是本工程自带的正弦波合成铺底（原创，无第三方素材），试听后没有采用；把 `music_in_mix` 改为 true 可以重新启用，`python3 tools/bgm.py --force` 可以单独试听。
 
 ## 字幕计时（成片无旁白）
 
@@ -81,7 +80,7 @@ audio/    放真人录音的地方
 - 一句话的时长是它各条字幕之和，动画仍挂在句子上，跟着一起移动；
 - 句间留白：同段 0.25 秒，段落之间 0.6 秒；「先猜一下」等停顿沿用 `gaps` 里的设定。
 
-参数都在 `timing.json` 的 `reading` 里，改完运行 `python3 tools/build_timeline.py`，渲染时背景音乐会自动重混。
+参数都在 `timing.json` 的 `reading` 里，改完运行 `python3 tools/build_timeline.py` 再渲染。
 
 ## 合成语音计时（备用，当前未使用）
 
@@ -112,7 +111,7 @@ VOICE=zf_006 ./make.sh tts     # 换音色（男声 zm_*，女声 zf_*）
 - 全片字错率约 5%；
 - small 模型列出的可疑句子都用 medium 模型复核过，余下都是同音字。
 
-**无旁白：** `script/timing.json` 里 `narration_in_mix: false` 时，时间线标为无旁白（`narration: false`），画面不显示 AI 合成语音标注，`tools/bgm.py` 只输出背景音乐。
+**无旁白：** `script/timing.json` 里 `narration_in_mix: false` 时，时间线标为无旁白（`narration: false`），画面不显示 AI 合成语音标注。
 
 `audio/voice.wav` 体积大，不进版本库；用 `./make.sh tts` 重新生成即可（已合成的句子缓存在 `.cache/tts/`）。
 
@@ -182,11 +181,11 @@ VOICE=zf_006 ./make.sh tts     # 换音色（男声 zm_*，女声 zf_*）
 
 **已完成并经过检查**
 
-- 无旁白全片：1080p60，`out/ep01_1080p60_subs.mp4`（字幕 + 画面 + 原创背景音乐）。
+- 无旁白、无配乐全片：1080p60，`out/ep01_1080p60_subs.mp4`（字幕 + 画面，静音轨）。
 - 字幕：`docs/draft.srt`，按阅读时间计时（全片 514.02 秒）。
 - 三张关键帧：`out/keyframes/`，3840×2160。
 - 四种封面（A–D，推荐 D）：`out/covers/`，3840×2160，另附 320×180 小图核对。
-- 前 54.40 秒样片（到第 01 段结束）：无旁白，带背景音乐。
+- 前 54.40 秒样片（到第 01 段结束）：无旁白、无配乐。
 - 完整源码与上面列出的检查脚本。
 
 **代码已就绪、尚未渲染**
@@ -196,7 +195,8 @@ VOICE=zf_006 ./make.sh tts     # 换音色（男声 zm_*，女声 zf_*）
 
 **缺失或待定**
 
-- 音效：未使用。背景音乐为本工程原创合成。
+- 配乐：还没有，由作者后面自己选；音效未使用。
+- 配音：仍在试更自然的合成方案，定下来之前成片不带人声。
 - 节奏：字幕已按阅读时间重排，阅读速度是否合适要你看过确认（参数在 `script/timing.json` 的 `reading`）。
 - 手稿照片：按修订说明不出现在画面中。
 - 简介正文：`docs/bilibili.md`，首行固定，正文是草稿，待确认。

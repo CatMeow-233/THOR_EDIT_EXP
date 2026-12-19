@@ -327,14 +327,16 @@ def main():
     meta = ROOT / "audio" / "voice_meta.json"
     voice = json.loads(meta.read_text(encoding="utf-8")).get("kind") if source == "alignment" and meta.exists() else None
     narrated = timing.get("narration_in_mix", True)
+    music = timing.get("music_in_mix", True)
     if not narrated:   # 成片不含旁白：合成配音只用来计时，画面不再标注 AI 合成语音
         voice, audio = None, None
     tl = {
         "title": script["title"], "fps": FPS, "width": 1920, "height": 1080,
         "source": source, "provisional": source == "estimated",
         "narration": bool(narrated),
-        "note": (("成片无旁白：字幕按阅读时间计时，音轨只有背景音乐" if source == "reading" else
-                  "成片无旁白：字幕沿用合成配音的逐句时间，音轨只有背景音乐") if not narrated else
+        "music": bool(music),
+        "note": (("成片无旁白：字幕按阅读时间计时" if source == "reading" else
+                  "成片无旁白：字幕沿用合成配音的逐句时间") + ("，音轨只有背景音乐" if music else "，暂无配乐（静音轨）") if not narrated else
                  "由合成配音逐句计时" if voice == "synthetic" else
                  "无录音：字幕与锚点为按字数估算的暂定节奏" if source == "estimated" else "由真人录音计时"),
         "voice": voice or ("human" if audio else None),

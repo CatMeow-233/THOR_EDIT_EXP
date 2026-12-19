@@ -7,7 +7,8 @@
 | JetBrains Mono Regular / Medium | 等宽数字 | JetBrains/JetBrainsMono | SIL Open Font License 1.1 | `web/fonts/JetBrainsMono-*.subset.woff2` |
 | KaTeX 0.16.22（含 KaTeX 字体） | 公式排版 | katex npm 包 | MIT（字体 SIL OFL 1.1） | `web/vendor/katex/`（附 LICENSE） |
 | 全部图形、动画、数据 | 画面 | 本工程代码生成 | 本工程 | `web/`、`tools/experiment.py` |
-| 背景音乐（原创合成） | 全片铺底 | 本工程 `tools/bgm.py` 用正弦波逐音合成：慢速和弦铺底 + 稀疏轻音，固定随机种子；不含任何采样、音色库、循环素材或第三方旋律 | 本工程原创 | `audio/bgm.wav` 由 `tools/bgm.py` 生成（不进版本库，可重复生成），成片音轨只有它：响度归一到 -18 LUFS 写成 `audio/_mix.wav` |
+| 配乐 | — | 还没有，后面另选；选定后在此登记曲名、作者、来源链接、授权类型、使用片段时间码 | — | — |
+| 合成铺底（当前未使用） | 试听后没有采用 | 本工程 `tools/bgm.py` 用正弦波逐音合成，不含任何采样、音色库或第三方旋律 | 本工程原创 | 不进入成片（`script/timing.json` 的 `music_in_mix: false`） |
 | 音效 | — | 未使用 | — | — |
 | 合成语音（当前未使用） | 曾用于给字幕定时长，现改为按阅读时间计时 | Kokoro-82M-v1.1-zh（hexgrad），音色 zm_011 | 模型 Apache-2.0 | 不进入成片 |
 | 语音识别（仅用于自检） | 检查读音 | faster-whisper（Whisper small / medium 权重） | MIT | 不进入成片 |
