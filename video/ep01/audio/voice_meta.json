@@ -4,7 +4,7 @@
  "license": "Apache-2.0",
  "voice": "zm_011",
  "speed": 1.0,
- "duration": 540.82,
- "sentences": 118,
+ "duration": 558.6,
+ "sentences": 120,
  "note": "AI 合成语音；逐句合成后按口播稿停顿拼接，未做变速。"
 }

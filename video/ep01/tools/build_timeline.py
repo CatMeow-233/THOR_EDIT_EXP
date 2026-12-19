@@ -80,13 +80,18 @@ def load_script():
         for t in split_sentences(ln):
             k = sum(len(p) for p in cur["paragraphs"]) + len(para) + 1
             s = {"id": f"{cur['id']}.{k}", "text": t}
-            if t in timing["gaps"]:
+            if s["id"] in timing.get("gaps_by_id", {}):      # 按句号编号：同一句在不同段出现时用
+                s["gap"] = timing["gaps_by_id"][s["id"]]
+            elif t in timing["gaps"]:
                 s["gap"] = timing["gaps"][t]
             para.append(s)
         cur["paragraphs"].append(para)
     used = {s["text"] for sc in scenes for p in sc["paragraphs"] for s in p}
     for g in timing["gaps"]:
         assert g in used, f"timing.json 中的句子不在口播稿里：{g}"
+    ids = {s["id"] for sc in scenes for p in sc["paragraphs"] for s in p}
+    for g in timing.get("gaps_by_id", {}):
+        assert g in ids, f"timing.json 的 gaps_by_id 中的编号不存在：{g}"
     return {"title": title, "scenes": scenes}
 
 

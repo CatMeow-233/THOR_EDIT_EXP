@@ -1,5 +1,5 @@
 /* 三张封面（16∶9）。只允许正片标题或无文字的数学图形；不加副标题、作者背景、集数或营销词。
- * cover.html?v=A | B | C */
+ * cover.html?v=A | B | C | D */
 (function () {
   const { COL } = EP;
   const C = EP.C;
@@ -51,8 +51,20 @@
     for (const it of L.items) F.tex(it.tex, it.x, it.y, { size: 300, color: it.k === 'p' ? COL.blue : it.k === 'q' ? COL.orange : COL.fg });
   }
 
+  // D：标题 + 片中的矛盾：同一组权重，1 ⊕ 2 答对，交换成 2 ⊕ 1 就错了（数学式，不是宣传语）
+  function D(F) {
+    // 底部约 20% 在 B 站信息流里会叠播放量与时长：主体放在上中部，左标题、右算式
+    title2(F, 130, 440, 104);
+    const row = (p, q, ans, y, bad) => {
+      const L = EP.eqLayout([['p', String(p)], ['op', '\\oplus'], ['q', String(q)], ['ar', '\\to'], ['r', ans]], 150, 990, y, { gap: 0.2 });
+      for (const it of L.items) F.tex(it.tex, it.x, it.y, { size: 150, color: it.k === 'r' && bad ? COL.red : COL.fg });
+    };
+    row(1, 2, '3', 470, false);
+    row(2, 1, '2.4', 690, true);
+  }
+
   window.__ready = EP.warmup().then(() => {
-    EP.drawStatic({ A, B, C: Cc }[v]);
+    EP.drawStatic({ A, B, C: Cc, D }[v]);
     window.__isReady = true;
   });
 })();

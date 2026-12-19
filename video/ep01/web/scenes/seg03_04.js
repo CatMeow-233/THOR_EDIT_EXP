@@ -80,6 +80,9 @@
     F.text('格中数字：命中次数（计数，不是概率）', TB.lab - 110, 860, { size: 36, color: COL.sub, opacity: win(T, K.f('一个分数') + 0.6, tSwap, 0.6, 0.5) });
     F.text('示例设定：每对输入单独占一行，行与行之间不共享', TB.lab - 110, 860, { size: 36, color: COL.sub, opacity: ramp(T, tSwap + 0.8, 0.6) });
 
+    // 先猜一下：二加一那行会变吗
+    C.guess(F, T, K.se('一万遍'), K.s('一次都没有'), '二加一那一行，会变吗？', 1180, 748);
+
     // 两道题共用点什么？
     const sh = ramp(T, K.f('共用点什么'), 0.7);
     if (sh > 0) {

@@ -7,7 +7,7 @@
 ```bash
 ./make.sh tts        # 合成配音 → 逐句对齐 → 语音识别读音自检（环境见下文「配音」）
 ./make.sh check      # 数学断言 → 生成时间线/字幕/提词稿 → 字体子集 → 文本合规检查 → 整片画面自检
-./make.sh stills     # 3 张关键帧 + 3 张封面（3840×2160 PNG）
+./make.sh stills     # 3 张关键帧 + 4 张封面（3840×2160 PNG）
 ./make.sh preview    # 前 60 秒样片（1920×1080 60 fps）
 ./make.sh precut     # 全片，带字幕（有 audio/voice.wav 时自动带配音）
 ./make.sh clean      # 全片纯画面版（无字幕）
@@ -50,7 +50,7 @@ KaTeX 0.16.22 已随工程放在 `web/vendor/katex`，渲染时不联网。
 ```
 script/   EP01-1218-voiceover.md（口播稿原文）、timing.json（停顿参数）
 tools/    experiment.py（精确分数实验与断言）、build_timeline.py、assemble_audio.py、fonts.py、check_text.py
-web/      engine.js（帧渲染引擎）、scenes/（八段动画）、cover.*（封面）、gen/（生成的时间线与实验数据）
+web/      engine.js（帧渲染引擎）、scenes/（00 片头预告 + 八段动画）、cover.*（封面）、gen/（生成的时间线与实验数据）
 render/   render.mjs（并行渲染 MP4）、stills.mjs（单帧 PNG）、check_frames.mjs（画面自检）
 docs/     voiceover.md/.txt（提词稿）、storyboard.md（导演分镜）、draft.srt、timeline.json、bilibili.md、assets_license.md
 data/     experiment.json（实验输出，可复现）
@@ -168,7 +168,7 @@ VOICE=zf_006 ./make.sh tts     # 换音色（男声 zm_*，女声 zf_*）
 - 带 AI 配音的全片：1080p60，`out/ep01_1080p60_voice_subs.mp4`（带字幕）和 `out/ep01_1080p60_voice_clean.mp4`（无字幕）。
 - 字幕：`docs/draft.srt`，按配音逐句计时。
 - 三张关键帧：`out/keyframes/`，3840×2160。
-- 三种封面：`out/covers/`，3840×2160，另附 320×180 小图核对。
+- 四种封面（A–D，推荐 D）：`out/covers/`，3840×2160，另附 320×180 小图核对。
 - 前 60 秒样片、参数平面片段：无声预剪时期的版本，节奏是估算的。
 - 完整源码与上面列出的检查脚本。
 

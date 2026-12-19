@@ -25,7 +25,7 @@ case "${1:-help}" in
   stills)  prep
            node render/stills.mjs out/keyframes --scale 2 --names keyframe_1_opening_rows,keyframe_2_neuron_swap,keyframe_3_plane_solution \
              "01~这种偏移~1.5" "06~还差零点六~1.2" "07~往哪里走~1.5"
-           for v in A B C; do
+           for v in A B C D; do
              node render/stills.mjs out/covers --scale 2 --page "cover.html?v=$v" --names "cover_$v.png"
              ffmpeg -y -loglevel error -i "out/covers/cover_$v.png" -vf scale=320:180:flags=lanczos "out/covers/cover_${v}_320x180.png"   # 小图可读性核对
            done ;;
@@ -33,6 +33,6 @@ case "${1:-help}" in
   precut)  prep; node render/render.mjs --out out/ep01_1080p60_voice_subs.mp4 ${A:+--audio "$A"} ;;
   clean)   prep; node render/render.mjs --out out/ep01_1080p60_voice_clean.mp4 --nosubs ${A:+--audio "$A"} ;;
   final4k) prep; node render/render.mjs --out out/ep01_final_2160p60.mp4 --scale 2 --nosubs ${A:+--audio "$A"} ;;
-  serve)   echo "用浏览器打开：web/index.html（空格播放，←/→ 跳 1 秒，, . 逐帧，1–8 跳段）" ;;
+  serve)   echo "用浏览器打开：web/index.html（空格播放，←/→ 跳 1 秒，, . 逐帧，0–8 跳段，0 为片头预告）" ;;
   *)       sed -n '2,10p' "$0" ;;
 esac

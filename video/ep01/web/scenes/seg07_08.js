@@ -44,6 +44,9 @@
     const D2D = Object.assign({}, D2A, { tokens: D2C.tokens.concat([['imp', '\\Rightarrow'], ['res', 'b=1', { color: COL.orange }]]) });
     EP.eqSeq(F, T, [[K.f('再回到一和二') + 0.3, D2A], [K.f('贡献了一'), D2B, 0.9], [K.f('还差二'), D2C, 0.9], [K.f('b 也只能等于一'), D2D, 0.6]], 0.8, { opacity: part1 });
 
+    // 先猜一下：a 等于几
+    C.guess(F, T, K.se('输入一和零'), K.s('a 就只能等于一'), 'a 等于几？', 1000, 640);
+
     // 参数平面：两条线交于 (1,1)；训练点仍在 (0.6,1.2)
     const po = ramp(T, tJoin, 0.9) * (1 - ramp(T, tBack - 0.2, 0.7));
     if (po > 0) {
@@ -175,6 +178,7 @@
       const qo = ramp(T, K.f('走到那里'), 0.6) * p4;
       F.text('?', P.X(0.6), P.Y(0.8), { font: 'latin', size: 72, weight: 500, opacity: qo });
       F.text('只靠一遍遍更新，能走到这里吗？', 160, 700, { size: 34, opacity: qo });
+      C.guess(F, T, K.se('走到那里') + 0.2, K.dur + 1, '能，还是不能？', 160, 750);
     }
   });
 })();

@@ -63,7 +63,7 @@
     if (e.key === ' ') { e.preventDefault(); toggle(); }
     else if (e.key === 'ArrowRight') seek(t + 1); else if (e.key === 'ArrowLeft') seek(t - 1);
     else if (e.key === '.') seek(t + 1 / TL.fps); else if (e.key === ',') seek(t - 1 / TL.fps);
-    else if (/^[1-9]$/.test(e.key)) seek(TL.scenes[+e.key - 1].start + 0.001);
+    else if (/^[0-9]$/.test(e.key)) { const sc = TL.scenes.find(s => s.id === '0' + e.key); if (sc) seek(sc.start + 0.001); }
   });
   window.__ready.then(draw);
 })();

@@ -13,6 +13,19 @@
     F.text(sc.name, 196, 898, { size: 56, weight: 500, opacity: op });
   };
 
+  // ---------------------------------------------------------------- 「先猜一下」：问句说完后留白，底边一条线倒计时
+  // t0 = 问句结束，t1 = 答案句开始；卡片在答案出口前淡出
+  C.guess = function (F, T, t0, t1, q, x, y) {
+    const op = win(T, t0, t1 - 0.3, 0.35, 0.3);
+    if (op <= 0.002) return;
+    const w = Math.max(EP.textWidth(q, 42) + 72, 340), h = 140;
+    F.rect(x, y, w, h, { r: 12, fill: COL.bg2, color: COL.axis, width: 2, opacity: op });
+    F.text('先猜一下', x + 36, y + 50, { size: 34, color: COL.sub, opacity: op });
+    F.text(q, x + 36, y + 104, { size: 42, weight: 500, opacity: op });
+    const k = clamp((T - t0) / Math.max(0.1, t1 - 0.3 - t0));
+    F.line(x + 36, y + h - 14, x + 36 + (w - 72) * (1 - k), y + h - 14, { color: COL.sub, width: 4, opacity: op });
+  };
+
   // ---------------------------------------------------------------- 彩色公式小工具：在白与目标色之间过渡
   C.tint = function (F, tex, x, y, color, p, o = {}) {
     const op = o.opacity ?? 1;
