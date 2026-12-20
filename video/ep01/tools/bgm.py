@@ -187,8 +187,17 @@ def main():
     tl = json.loads((ROOT / "docs" / "timeline.json").read_text(encoding="utf-8"))
     timing = json.loads((ROOT / "script" / "timing.json").read_text(encoding="utf-8"))
     if not timing.get("music_in_mix", True) and not args.force:
-        # 配乐已关闭（后面另选）：不生成，也不留下旧的混音
-        (ROOT / "audio" / "_mix.wav").unlink(missing_ok=True)
+        # 配乐已关闭（后面另选）
+        mix, voice = ROOT / "audio" / "_mix.wav", ROOT / "audio" / "voice.wav"
+        if tl.get("narration", True) and voice.exists():
+            # 只有人声：转成双声道、补齐到片长（voice.wav 已经是 -16 LUFS）
+            dur = f"{tl['duration']:.3f}"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(voice),
+                            "-af", f"aformat=sample_rates={SR}:channel_layouts=mono,pan=stereo|c0=c0|c1=c0,apad=whole_dur={dur}",
+                            "-t", dur, "-c:a", "pcm_s24le", str(mix)], check=True)
+            print(f"已写出 {mix.relative_to(ROOT)}：只有人声（无配乐），{dur} s")
+            return 0
+        mix.unlink(missing_ok=True)   # 既无旁白也无配乐：不留下旧的混音
         print("script/timing.json 里 music_in_mix=false：不生成配乐（加 --force 可试听本工具合成的铺底）")
         return 0
     x = synth(tl)

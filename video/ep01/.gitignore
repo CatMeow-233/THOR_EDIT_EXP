@@ -4,3 +4,6 @@ audio/_mix.wav
 audio/voice_check.json
 node_modules/
 out/**/*.mp4
+audio/rec/
+audio/rec_report.json
+audio/_voice_raw.wav

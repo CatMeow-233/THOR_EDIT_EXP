@@ -117,7 +117,23 @@ VOICE=zf_006 ./make.sh tts     # 换音色（男声 zm_*，女声 zf_*）
 
 ## 换成真人录音
 
-建议录成 WAV，48 kHz、24-bit、单声道。先删除 `audio/alignment.json`、`audio/voice.wav` 和 `audio/voice_meta.json`（合成配音的产物），再从以下两种方式中任选其一。
+**推荐：`./make.sh rec`（手机录音就行，念错可以重念）**
+
+1. 照 `docs/voiceover.md` 念，一段存一个文件，放进 `audio/rec/`，文件名是段号：`01.m4a … 08.m4a`（格式随意，ffmpeg 能读就行）。可以只放一部分段落，没录的段落按阅读时长留白。
+2. 念错了不用停：停一下，把那一句从头重念，接着往下。
+3. 运行：
+
+   ```bash
+   ./make.sh rec        # 转写 → 与口播稿对齐 → 剪掉重念和多余的话 → audio/voice.wav + audio/alignment.json
+   ```
+
+   然后把 `script/timing.json` 里的 `narration_in_mix` 改成 `true`，删掉 `"timing": "reading"` 这一行，再 `./make.sh check && ./make.sh precut`。
+
+工具做的事：每句保留原速和句间的自然停顿（限制在 0.18–1.4 秒之间），`timing.json` 里设定的长停顿照常插入；一句话念了多遍时保留最后一遍；整轨降噪并归一到 −16 LUFS。没对上的句子、疑似卡壳的句子列在 `audio/rec_report.json` 里，运行结束时也会打印。句子中间卡住又接着念的情况只提示、不剪，需要重录那一句。
+
+原始录音（`audio/rec/`）不进版本库。
+
+下面两种是不经过转写的手动方式。建议录成 WAV，48 kHz、24-bit、单声道。先删除 `audio/alignment.json`、`audio/voice.wav` 和 `audio/voice_meta.json`（合成配音的产物），再任选其一。
 
 **方式 A：分段录音（最简单）**
 
