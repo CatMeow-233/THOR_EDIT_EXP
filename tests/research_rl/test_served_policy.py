@@ -31,6 +31,7 @@ from transformers import (
 )
 from trl import SFTConfig, SFTTrainer
 
+from research_rl.frontier import served_policy
 from research_rl.frontier.served_policy import (
     DITHER_KEY,
     EXPORT_MANIFEST,
@@ -58,7 +59,6 @@ from research_rl.optim import (
     P2PriorRule,
     TaskVector,
     optimizer_wrapper,
-    served_policy,
 )
 from research_rl.trainers.base import research_trainer_class
 
