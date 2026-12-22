@@ -144,6 +144,20 @@
       "exit_code": 0
     }
   },
+  "post_seal_changes": [
+    {
+      "date": "2026-12-22",
+      "reason": "ChunkedLinearCrossEntropy kept the full [N, V] log-softmax for backward; chunks are now checkpointed when gradients are needed",
+      "files": [
+        "5090_launch_pack/speed_modules.py",
+        "5090_launch_pack/test_5090_pack.py",
+        "5090_launch_pack/LAUNCH_5090.md"
+      ],
+      "regression_test": "test_chunked_linear_ce_backward_memory_and_grad_parity",
+      "verified_on": "Linux CPU, torch 2.16.0+cpu; not run on the RTX 5090",
+      "test_runs_and_parity_above": "unchanged Mac results from before this change"
+    }
+  ],
   "file_sha256": {
     "verl/workers/actor/dp_actor.py": "4159d54dc6fe93f095390d5efec3838eb937a583f9d1150212e49cb5f18c4a7c",
     "verl/trainer/main_ppo.py": "25bf26efe199d365567d99f405c09ad06c6b1bacb04af31d5b34fd05d98d1755",
@@ -151,12 +165,12 @@
     "verl/workers/rollout/vllm_rollout/vllm_rollout_spmd.py": "9d0ccfd45cc81b26727fc9aca8922a0bfbe4f76fb9f89c097343afe8eba19b32",
     "verl/utils/reward_score/math_verifier.py": "96dd6ef770ecf732c4cf7481fc45ab595ea17cf5f9c808be0b6f6fc54c989640",
     "inference/math_verifier.py": "2211c4d50067c1e2de0f5137120b3f80496f2cf792b6f8e379ffe5af6dcccaa7",
-    "5090_launch_pack/LAUNCH_5090.md": "bc675c24971d5edb66bfbe6305584cf8023a27a9ce6cbaed4614fc1adcee2dac",
+    "5090_launch_pack/LAUNCH_5090.md": "df60268e389116af3710e67aedf042d52df05d8f57bee00344e9ec145dabde60",
     "5090_launch_pack/QUARANTINED_CLAIMS.md": "e12a3d9fe9eef99874c7a54aaed86ca4991bfb84d752e8a34c1adc05c7e7867d",
-    "5090_launch_pack/speed_modules.py": "dcd387d32d144d00ea46d5ed387a96d0356d7fc80c61d695d9525391275fe833",
+    "5090_launch_pack/speed_modules.py": "3b1082402c53cec2c5dffb94870f1600b0d3028f65d00276e49f3d6dee079f7f",
     "5090_launch_pack/run_5090_llm_speed_converged.py": "ac471ee35f9deff1a2f7166a6ff21fcc79d5f54949d1aae1de82ceab19563626",
     "5090_launch_pack/bench_5090_roofline.py": "5dfc3fb0de8dd6a21dd5082d8175d02629bb85079b0a8bf732302643a4a190b3",
-    "5090_launch_pack/test_5090_pack.py": "a38651aa719040c0635f9ce8673e4a8bccf0811a96002bc778b8da35fd171fc3",
+    "5090_launch_pack/test_5090_pack.py": "1af7dfe280b62d732eb37849b31b4a0fb70856e710f71ca1beec36ef019c5b9e",
     "5090_launch_pack/thor_fast_eval/README.md": "349ddddf2e6f99fbcd307c5ae627b32e907f93eb0414c05e03881fb8959f1d99",
     "5090_launch_pack/thor_fast_eval/__init__.py": "4e7fbc16703dcf6eb16a6e08efa830f6e5e14c1c512aeb62904cd030650d1636",
     "5090_launch_pack/thor_fast_eval/__main__.py": "d2f1a248b61a9aa222b21627a5412a6cb3d34d1803db5fed6ceeb78b3c518c56",

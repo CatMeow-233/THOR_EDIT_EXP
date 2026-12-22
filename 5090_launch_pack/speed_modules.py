@@ -6,7 +6,8 @@ Ported from the independently audited R19 v4_llm_speed benchmark:
      verified +6.5% to +10.3% free BF16 speedup with zero quality change).
   2. `chunked_linear_cross_entropy`, `ChunkedLinearCrossEntropy`:
      Exact Cut-CE / Liger-style chunked linear cross-entropy avoiding full `[N, V]`
-     logit HBM materialization (8x logit memory reduction at V=32,768; `< 1e-12`
+     logit HBM materialization in the forward pass AND, when gradients are needed, in
+     what autograd keeps for the backward pass (each chunk is checkpointed; `< 1e-12`
      FP64 loss & gradient parity vs `F.cross_entropy(hidden @ weight.T, targets)`).
   3. `pack_varlen_sequences`:
      Zero-pad variable-length sequence packing for RL/SFT rollouts.
@@ -20,6 +21,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 
 
 class RMSNorm(nn.Module):
@@ -107,6 +109,20 @@ def fold_rmsnorm_into_linear_list(
     return UnitRMSNorm(eps=norm.eps), folded_linears
 
 
+def _chunk_ce_sum(
+    h_c: torch.Tensor,
+    weight: torch.Tensor,
+    bias: Optional[torch.Tensor],
+    t_c: torch.Tensor,
+    ignore_index: int,
+) -> torch.Tensor:
+    """Summed cross-entropy of one chunk of positions."""
+    logits_c = F.linear(h_c, weight, bias)
+    if logits_c.dtype != torch.float64:
+        logits_c = logits_c.float()
+    return F.cross_entropy(logits_c, t_c, ignore_index=ignore_index, reduction="sum")
+
+
 def chunked_linear_cross_entropy(
     hidden: torch.Tensor,
     weight: torch.Tensor,
@@ -114,11 +130,18 @@ def chunked_linear_cross_entropy(
     chunk_size: int = 1024,
     ignore_index: int = -100,
     bias: Optional[torch.Tensor] = None,
+    checkpoint_chunks: bool = True,
 ) -> torch.Tensor:
     """Exact memory-efficient Chunked Linear Cross-Entropy (Cut-CE / Liger style).
 
     Avoids materializing the full `[N, V]` logits tensor in HBM.
     Mathematically identical to `F.cross_entropy(F.linear(hidden, weight, bias), targets)`.
+
+    `checkpoint_chunks` (default True) matters only when gradients are needed: autograd
+    would otherwise keep the `[chunk, V]` log-softmax of EVERY chunk until `backward()`,
+    i.e. the full `[N, V]` again and no saving at all. With it, a chunk's logits are
+    recomputed during backward, at the cost of one extra forward pass of the LM head.
+    Pass False to trade the memory back for speed. Without gradients it has no effect.
     """
     if chunk_size <= 0:
         raise ValueError(f"chunk_size must be > 0, got {chunk_size}")
@@ -131,14 +154,24 @@ def chunked_linear_cross_entropy(
 
     acc_dtype = torch.float64 if hidden.dtype == torch.float64 else torch.float32
     total_loss = hidden.new_zeros((), dtype=acc_dtype)
+    use_ckpt = (
+        checkpoint_chunks
+        and n_tok > chunk_size
+        and torch.is_grad_enabled()
+        and any(t is not None and t.requires_grad for t in (h_flat, weight, bias))
+    )
     for start in range(0, n_tok, chunk_size):
         end = min(start + chunk_size, n_tok)
         h_c = h_flat[start:end]
         t_c = t_flat[start:end]
-        logits_c = F.linear(h_c, weight, bias)
-        if logits_c.dtype != torch.float64:
-            logits_c = logits_c.float()
-        loss_c = F.cross_entropy(logits_c, t_c, ignore_index=ignore_index, reduction="sum")
+        if use_ckpt:
+            # No randomness inside a chunk, so there is no RNG state to save and restore.
+            loss_c = checkpoint(
+                _chunk_ce_sum, h_c, weight, bias, t_c, ignore_index,
+                use_reentrant=False, preserve_rng_state=False,
+            )
+        else:
+            loss_c = _chunk_ce_sum(h_c, weight, bias, t_c, ignore_index)
         total_loss = total_loss + loss_c
     return total_loss / valid_total.to(total_loss.dtype)
 
@@ -146,12 +179,15 @@ def chunked_linear_cross_entropy(
 class ChunkedLinearCrossEntropy(nn.Module):
     """nn.Module wrapper around exact `chunked_linear_cross_entropy`."""
 
-    def __init__(self, chunk_size: int = 1024, ignore_index: int = -100) -> None:
+    def __init__(
+        self, chunk_size: int = 1024, ignore_index: int = -100, checkpoint_chunks: bool = True
+    ) -> None:
         super().__init__()
         if chunk_size <= 0:
             raise ValueError(f"chunk_size must be > 0, got {chunk_size}")
         self.chunk_size = int(chunk_size)
         self.ignore_index = int(ignore_index)
+        self.checkpoint_chunks = bool(checkpoint_chunks)
 
     def forward(
         self,
@@ -167,6 +203,7 @@ class ChunkedLinearCrossEntropy(nn.Module):
             chunk_size=self.chunk_size,
             ignore_index=self.ignore_index,
             bias=bias,
+            checkpoint_chunks=self.checkpoint_chunks,
         )
 
 

@@ -160,10 +160,10 @@ PYTHONPATH=5090_launch_pack python3 -m thor_fast_eval eval \
 
 | SHA-256 (prefix 16) | File |
 |---|---|
-| `dcd387d32d144d00` | `5090_launch_pack/speed_modules.py` |
+| `3b1082402c53cec2` | `5090_launch_pack/speed_modules.py` |
 | `ac471ee35f9deff1` | `5090_launch_pack/run_5090_llm_speed_converged.py` |
 | `5dfc3fb0de8dd6a2` | `5090_launch_pack/bench_5090_roofline.py` |
-| `a38651aa719040c0` | `5090_launch_pack/test_5090_pack.py` |
+| `1af7dfe280b62d73` | `5090_launch_pack/test_5090_pack.py` |
 | `e12a3d9fe9eef998` | `5090_launch_pack/QUARANTINED_CLAIMS.md` |
 | `77a5c84323548834` | `5090_launch_pack/thor_fast_eval/backends.py` |
 | `913467d849d1a5c2` | `5090_launch_pack/thor_fast_eval/engine.py` |
@@ -172,3 +172,13 @@ PYTHONPATH=5090_launch_pack python3 -m thor_fast_eval eval \
 | `23b9b55bb140d5de` | `5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py` |
 
 *(Full 64-char SHA-256 digests are sealed in `5090_launch_pack/audit_report.json`.)*
+
+### 4.4 Change After the Mac Pre-Flight: `ChunkedLinearCrossEntropy` Backward Memory
+
+Sections 4.1 and 4.2 are the Mac results of 2026-12-10 and predate this change.
+
+- **Defect**: when gradients are needed, autograd kept the `[chunk, V]` log-softmax of every chunk until `backward()`, so the training arm of `run_5090_llm_speed_converged.py` held the full `[N, V]` anyway. The logit memory reduction only existed under `torch.no_grad()` (which is what `bench_5090_roofline.py` Stage 3 measures).
+- **Fix**: each chunk runs under `torch.utils.checkpoint` when gradients are needed. Cost: one extra forward pass of the LM head during backward. `checkpoint_chunks=False` restores the old trade-off.
+- **Measured on a Linux CPU host** (`torch 2.16.0+cpu`, fp32, `N=4096, d=64, V=32768, chunk=512`), bytes kept by autograd for backward: plain `F.cross_entropy` 521.0 MiB, before the fix 521.0 MiB, after the fix 9.0 MiB. Loss and gradient parity in FP64 stay `< 1e-12`.
+- **Regression test**: `test_chunked_linear_ce_backward_memory_and_grad_parity`.
+- **Not measured on the RTX 5090**: speed and peak VRAM of the training arm must be taken from a new run; earlier timings of this arm do not include the recomputation.

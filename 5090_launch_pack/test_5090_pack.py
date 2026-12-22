@@ -753,6 +753,45 @@ class TestLosslessSpeedAndRooflineBench(unittest.TestCase):
         self.assertLess(res["grad_hidden_max_abs_err"], 1e-12)
         self.assertLess(res["grad_weight_max_abs_err"], 1e-12)
 
+    def test_chunked_linear_ce_backward_memory_and_grad_parity(self):
+        """With gradients, autograd must not keep every chunk's `[chunk, V]` log-softmax."""
+        n, d, v, chunk = 512, 16, 1024, 64
+        g = torch.Generator().manual_seed(5)
+        h0 = torch.randn(n, d, dtype=torch.float64, generator=g)
+        w0 = torch.randn(v, d, dtype=torch.float64, generator=g) * 0.05
+        b0 = torch.randn(v, dtype=torch.float64, generator=g) * 0.05
+        tgt = torch.randint(0, v, (n,), generator=g)
+        tgt[::13] = -100
+        logits_bytes = n * v * 8  # fp64
+
+        def run(fn):
+            h, w, b = (t.clone().requires_grad_(True) for t in (h0, w0, b0))
+            kept = {}
+
+            def pack(t):
+                st = t.untyped_storage()
+                kept[st.data_ptr()] = (st.nbytes(), t)  # hold t so that no address is reused
+                return t
+
+            with torch.autograd.graph.saved_tensors_hooks(pack, lambda t: t):
+                loss = fn(h, w, b)
+            n_bytes = sum(nb for nb, _ in kept.values())
+            loss.backward()
+            return n_bytes, loss.detach(), h.grad, w.grad, b.grad
+
+        F = torch.nn.functional
+        ref = run(lambda h, w, b: F.cross_entropy(F.linear(h, w, b), tgt))
+        ckpt = run(lambda h, w, b: ChunkedLinearCrossEntropy(chunk_size=chunk)(h, w, tgt, bias=b))
+        keep = run(
+            lambda h, w, b: ChunkedLinearCrossEntropy(chunk_size=chunk, checkpoint_chunks=False)(h, w, tgt, bias=b)
+        )
+        self.assertGreaterEqual(ref[0], logits_bytes)
+        self.assertGreaterEqual(keep[0], logits_bytes)  # the opt-out keeps all of [N, V]
+        self.assertLess(ckpt[0], logits_bytes // 4)
+        for got in (ckpt, keep):
+            for a, b in zip(ref[1:], got[1:]):
+                self.assertLess(float((a - b).abs().max().item()), 1e-12)
+
     def test_pack_varlen_sequences(self):
         packed = pack_varlen_sequences([[1, 2, 3], [4, 5, 6, 7, 8, 9]])
         self.assertEqual(packed.input_ids.tolist(), [1, 2, 3, 4, 5, 6, 7, 8, 9])
