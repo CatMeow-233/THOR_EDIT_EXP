@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import json
+import pkgutil
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,10 @@ REPO = Path(__file__).resolve().parents[2]
 def test_exports_resolve(package):
     assert package.__all__ == sorted(set(package.__all__))
     assert all(hasattr(package, name) for name in package.__all__)
+    # An exported function named like its module would hide the module from ``from package import module``.
+    for module in pkgutil.iter_modules(package.__path__):
+        full = f"{package.__name__}.{module.name}"
+        assert getattr(package, module.name, None) in (None, importlib.import_module(full)), full
 
 
 @pytest.mark.parametrize(

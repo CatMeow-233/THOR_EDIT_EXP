@@ -1,7 +1,8 @@
 """Evaluation: exact match, pass@k, bootstrap CIs, token NLL, and capability-retention probes.
 
-Comparing arms: ``crossed_paired_test`` (seeds x items), ``tost``, ``paired_passk_band``, ``retention_gate``.
+Comparing arms: ``crossed_paired_test`` (seeds x items), ``tost``, ``paired_passk_band``, ``gate_report``.
 Checking the data and the protocol: ``audit_dataset`` (label leaks), ``SelectionLedger`` (reused dev sets).
+The function ``retention_gate`` is imported from its module of the same name, which it would hide here.
 """
 
 from __future__ import annotations
@@ -53,7 +54,6 @@ from research_rl.evaluation.retention_gate import (
     gate_report,
     recipe_gate,
     required_units,
-    retention_gate,
     screen_checkpoints,
 )
 from research_rl.evaluation.selection import SelectionLedger, make_splits
@@ -96,7 +96,6 @@ __all__ = [
     "recipe_gate",
     "required_units",
     "residual_accuracy",
-    "retention_gate",
     "screen_checkpoints",
     "sequence_nll",
     "skeleton_ids",
