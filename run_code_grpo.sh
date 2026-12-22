@@ -67,6 +67,7 @@ grpo_select_alpha=0.01
 max_gen_length=3200
 max_prompt_length=800
 ppo_max_token_len_per_gpu=49152 # 32768, 65536
+rollout_max_num_batched_tokens=${ppo_max_token_len_per_gpu} # vLLM prefill budget; set separately when lowering the actor token cap
 max_interaction_round=5
 sandbox_url="http://127.0.0.1:8080/run_code"
 template_type=tir_base_0309
@@ -119,7 +120,7 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.rollout.temperature=${temperature} \
     actor_rollout_ref.rollout.top_p=1.0 \
     actor_rollout_ref.rollout.gpu_memory_utilization=0.8 \
-    actor_rollout_ref.rollout.max_num_batched_tokens=${ppo_max_token_len_per_gpu} \
+    actor_rollout_ref.rollout.max_num_batched_tokens=${rollout_max_num_batched_tokens} \
     actor_rollout_ref.rollout.n=${group_num} \
     actor_rollout_ref.rollout.log_prob_use_dynamic_bsz=True \
     actor_rollout_ref.ref.log_prob_use_dynamic_bsz=True \

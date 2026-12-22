@@ -134,8 +134,11 @@ class vLLMRollout(BaseRollout):
         """
         super().__init__()
         self.config = config
-        assert not (not config.enforce_eager and config.free_cache_engine), \
-            "disable CUDA graph (enforce_eager = False) if free cache engine"
+        # free_cache_engine is only read for these vLLM versions (generate_sequences); with
+        # sleep-mode vLLM it has no effect, so it no longer forces enforce_eager there.
+        if vllm_version in ('0.3.1', '0.4.2', '0.5.4', '0.6.3'):
+            assert not (not config.enforce_eager and config.free_cache_engine), \
+                "disable CUDA graph (enforce_eager = False) if free cache engine"
 
         tensor_parallel_size = self.config.get('tensor_model_parallel_size', 1)
         assert tensor_parallel_size <= torch.distributed.get_world_size(), \
@@ -227,16 +230,18 @@ class vLLMRollout(BaseRollout):
     def send_request(self, json_data):
         try:
             url = self.config.sandbox_url
-            response = requests.post(url, json=json_data, timeout=20)
+            response = requests.post(url, json=json_data, timeout=self.config.get('sandbox_request_timeout', 20))
             return response.json()  # 返回响应的 JSON 数据
         except:
             return {"error": "unknown"}
 
     
-    def code_interpreter_batch_call(self, tool_inputs, timeout=30):
+    def code_interpreter_batch_call(self, tool_inputs, timeout=None):
+        if timeout is None:
+            timeout = self.config.get('sandbox_run_timeout', 30)
         tool_inputs=[{'code': tool_input, 'language': 'python', "run_timeout": timeout, "compile_timeout": timeout} for tool_input in tool_inputs]
         results = [None] * len(tool_inputs)
-        max_workers = 8
+        max_workers = self.config.get('sandbox_max_workers', 8)
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_index = {executor.submit(self.send_request, input): i for i, input in enumerate(tool_inputs)}
             for future in as_completed(future_to_index):

@@ -337,6 +337,10 @@ class ActorRolloutRefWorker(Worker):
                                                                model_config=self.actor_model_config,
                                                                full_params='hf' in self.config.rollout.load_format,
                                                                device_mesh=rollout_device_mesh)
+            if self.config.rollout.get('offload_actor_before_kv_cache', False):
+                # offload the actor between the weight sync and the KV-cache wake-up;
+                # the same offload in generate_sequences then finds it on CPU (no-op)
+                rollout_sharding_manager.offload_actor_before_kv_cache = self._offload_actor_for_rollout
             log_gpu_memory_usage('After building sharding manager', logger=None)
 
         return rollout, rollout_sharding_manager
@@ -456,6 +460,12 @@ class ActorRolloutRefWorker(Worker):
             offload_fsdp_optimizer(optimizer=self.actor_optimizer)
         torch.cuda.empty_cache()
         return output
+
+    def _offload_actor_for_rollout(self):
+        if self._is_offload_param:
+            offload_fsdp_model_to_cpu(self.actor_module_fsdp)
+        if self._is_offload_optimizer:
+            offload_fsdp_optimizer(optimizer=self.actor_optimizer)
 
     @register(dispatch_mode=Dispatch.DP_COMPUTE_PROTO)
     def generate_sequences(self, prompts: DataProto, val=False):

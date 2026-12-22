@@ -40,6 +40,13 @@ actor_rollout_ref:
     ppo_epochs: 1
     shuffle: False
     ulysses_sequence_parallel_size: 1 # sp size
+    # chunked hidden->logprob on response positions only (verl/utils/chunked_logprob.py); off = stock path
+    fused_logprob:
+      enable: False
+      chunk_size: 1024
+      dw_accum_dtype: auto # auto: FP32 dW buffer for a BF16/FP16 head (error does not grow with tokens/chunk_size); weight: buffer in the weight dtype (half the memory, rounded once per chunk); fp32
+    # True: with entropy_coeff == 0, entropy is computed without gradient (metric only)
+    entropy_no_grad_if_coeff_zero: False
     optim:
       lr: 1e-6
       lr_warmup_steps_ratio: 0.  # the total steps will be injected during runtime
@@ -90,6 +97,12 @@ actor_rollout_ref:
     log_prob_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
     disable_log_stats: True
     enable_chunked_prefill: True # may get higher throughput when set to True. When activated, Please increase max_num_batched_tokens or decrease max_model_len.
+    # code sandbox client (defaults = previous hard-coded values)
+    sandbox_max_workers: 8
+    sandbox_request_timeout: 20
+    sandbox_run_timeout: 30
+    # True: offload the actor before mapping the vLLM KV cache (needs param_offload and wake_up(tags))
+    offload_actor_before_kv_cache: False
     # for hf rollout
     do_sample: True
     # number of responses (i.e. num sample times)
@@ -176,6 +189,8 @@ trainer:
   resume_from_path: False
   test_freq: -1
   critic_warmup: 0
+  # True: reuse the rewards of the first scoring pass instead of scoring the kept rows again
+  reuse_first_reward: False
   default_hdfs_dir: null
   remove_previous_ckpt_in_save: False
   del_local_ckpt_after_load: False

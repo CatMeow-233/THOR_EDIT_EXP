@@ -30,6 +30,7 @@ from verl.utils.torch_functional import logprobs_from_logits, masked_mean
 from verl.utils.ulysses import ulysses_pad_and_slice_inputs, gather_outpus_and_unpad
 from verl.utils.seqlen_balancing import rearrange_micro_batches, get_reverse_idx
 import verl.utils.torch_functional as verl_F
+from verl.utils import chunked_logprob
 
 from flash_attn.bert_padding import pad_input, unpad_input, rearrange, index_first_axis
 
@@ -55,10 +56,32 @@ class DataParallelPPOActor(BasePPOActor):
 
         self.compute_entropy_from_logits = torch.compile(verl_F.entropy_from_logits, dynamic=True)
 
-    def _forward_micro_batch(self, micro_batch, temperature) -> Tuple[torch.Tensor, torch.Tensor]:
+        # Switch actor.fused_logprob.enable (default off): chunked hidden->logprob on the
+        # response positions only, never building the [n_tokens, vocab] logits.
+        fused_cfg = self.config.get('fused_logprob', None)
+        self.fused_logprob = fused_cfg if (fused_cfg is not None and fused_cfg.get('enable', False)) else None
+        # Switch actor.entropy_no_grad_if_coeff_zero (default off): with entropy_coeff == 0 the
+        # entropy metric is computed without gradient and left out of the loss.
+        self.entropy_no_grad_if_coeff_zero = self.config.get('entropy_no_grad_if_coeff_zero', False)
+
+    def _fused_spec(self, labels, keep, temperature, calc_entropy, entropy_grad):
+        cfg = self.fused_logprob
+        # null/auto: FP32 dW buffer for BF16/FP16 heads; weight: buffer in the weight dtype
+        accum = cfg.get('dw_accum_dtype', None)
+        accum = {None: None, 'auto': None, 'weight': 'weight', 'fp32': torch.float32, 'float32': torch.float32}[accum]
+        return chunked_logprob.FusedLogprobSpec(labels=labels,
+                                                keep=keep,
+                                                temperature=temperature,
+                                                chunk_size=cfg.get('chunk_size', 1024),
+                                                compute_entropy=calc_entropy,
+                                                entropy_grad=entropy_grad and torch.is_grad_enabled(),
+                                                accum_dtype=accum)
+
+    def _forward_micro_batch(self, micro_batch, temperature, calc_entropy=True,
+                             entropy_grad=True) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Returns: 
-            entropy: # (bs, response_len)
+            entropy: # (bs, response_len), None when calc_entropy is False
             log_probs: # (bs, response_len)
         """
         response_length = micro_batch['responses'].size(-1)
@@ -103,44 +126,82 @@ class DataParallelPPOActor(BasePPOActor):
 
                 input_ids_rmpad_rolled = input_ids_rmpad_rolled.squeeze(0)  # ((total_nnz / sp) + pad)
 
-                # only pass input_ids and position_ids to enable flash_attn_varlen
-                output = self.actor_module(input_ids=input_ids_rmpad,
-                                           attention_mask=None,
-                                           position_ids=position_ids_rmpad,
-                                           **multi_modal_inputs,
-                                           use_cache=False)  # prevent model thinks we are generating
-                logits_rmpad = output.logits.squeeze(0)  # (total_nnz, vocab_size)
+                if self.fused_logprob is not None:
+                    keep = chunked_logprob.response_keep_mask_rmpad(indices, seqlen, response_length)
+                    if self.use_ulysses_sp:
+                        keep, _, _ = ulysses_pad_and_slice_inputs(keep.long().unsqueeze(0), None,
+                                                                  self.ulysses_sequence_parallel_size)
+                    keep = keep.reshape(-1).bool()
+                    spec = self._fused_spec(input_ids_rmpad_rolled, keep, temperature, calc_entropy, entropy_grad)
+                    with chunked_logprob.patched_lm_head(self.actor_module, spec):
+                        output = self.actor_module(input_ids=input_ids_rmpad,
+                                                   attention_mask=None,
+                                                   position_ids=position_ids_rmpad,
+                                                   **multi_modal_inputs,
+                                                   use_cache=False)
+                    log_probs, entropy_rmpad = chunked_logprob.unpack_head_output(output.logits, spec)
+                    if not calc_entropy:
+                        entropy_rmpad = None
+                else:
+                    # only pass input_ids and position_ids to enable flash_attn_varlen
+                    output = self.actor_module(input_ids=input_ids_rmpad,
+                                               attention_mask=None,
+                                               position_ids=position_ids_rmpad,
+                                               **multi_modal_inputs,
+                                               use_cache=False)  # prevent model thinks we are generating
+                    logits_rmpad = output.logits.squeeze(0)  # (total_nnz, vocab_size)
 
-                logits_rmpad.div_(temperature)
+                    if temperature != 1.0:  # x / 1.0 == x bit for bit
+                        logits_rmpad.div_(temperature)
 
-                # compute entropy
-                entropy_rmpad = self.compute_entropy_from_logits(logits_rmpad)  # ((total_nnz / sp) + pad)
+                    # compute entropy
+                    entropy_rmpad = None
+                    if calc_entropy:
+                        with torch.set_grad_enabled(torch.is_grad_enabled() and entropy_grad):
+                            entropy_rmpad = self.compute_entropy_from_logits(logits_rmpad)  # ((total_nnz / sp) + pad)
 
-                # if use_sp: ((total_nnz / sp) + pad) ; if not use_sp: (batch, seqlen)
-                log_probs = logprobs_from_logits(logits=logits_rmpad, labels=input_ids_rmpad_rolled)
+                    # if use_sp: ((total_nnz / sp) + pad) ; if not use_sp: (batch, seqlen)
+                    log_probs = logprobs_from_logits(logits=logits_rmpad, labels=input_ids_rmpad_rolled)
 
                 # gather log_prob if sp > 1
                 if self.use_ulysses_sp:
                     # gather and unpad for the ulysses sp
                     log_probs = gather_outpus_and_unpad(log_probs, gather_dim=0, unpad_dim=0, padding_size=pad_size)
-                    entropy_rmpad = gather_outpus_and_unpad(entropy_rmpad,
-                                                            gather_dim=0,
-                                                            unpad_dim=0,
-                                                            padding_size=pad_size)
+                    if entropy_rmpad is not None:
+                        entropy_rmpad = gather_outpus_and_unpad(entropy_rmpad,
+                                                                gather_dim=0,
+                                                                unpad_dim=0,
+                                                                padding_size=pad_size)
                 # pad back to (bsz, seqlen)
-                full_entropy = pad_input(hidden_states=entropy_rmpad.unsqueeze(-1),
-                                         indices=indices,
-                                         batch=batch_size,
-                                         seqlen=seqlen)
+                entropy = None
+                if entropy_rmpad is not None:
+                    full_entropy = pad_input(hidden_states=entropy_rmpad.unsqueeze(-1),
+                                             indices=indices,
+                                             batch=batch_size,
+                                             seqlen=seqlen)
+                    entropy = full_entropy.squeeze(-1)[:, -response_length - 1:-1]  # (bsz, response_length)
                 full_log_probs = pad_input(hidden_states=log_probs.unsqueeze(-1),
                                            indices=indices,
                                            batch=batch_size,
                                            seqlen=seqlen)
 
                 # only return response part:
-                entropy = full_entropy.squeeze(-1)[:, -response_length - 1:-1]  # (bsz, response_length)
                 log_probs = full_log_probs.squeeze(-1)[:, -response_length - 1:-1]  # (bsz, response_length)
 
+            elif self.fused_logprob is not None:  # not using rmpad and no ulysses sp
+                keep = chunked_logprob.response_keep_mask_padded(batch_size, seqlen, response_length,
+                                                                 input_ids.device)
+                labels = torch.roll(input_ids, shifts=-1, dims=1)
+                spec = self._fused_spec(labels, keep, temperature, calc_entropy, entropy_grad)
+                with chunked_logprob.patched_lm_head(self.actor_module, spec):
+                    output = self.actor_module(input_ids=input_ids,
+                                               attention_mask=attention_mask,
+                                               position_ids=position_ids,
+                                               **multi_modal_inputs,
+                                               use_cache=False)
+                log_probs, entropy = chunked_logprob.unpack_head_output(output.logits, spec)
+                log_probs = log_probs.view(batch_size, seqlen)[:, -response_length - 1:-1]
+                entropy = entropy.view(batch_size, seqlen)[:, -response_length - 1:-1] if calc_entropy else None
             else:  # not using rmpad and no ulysses sp
                 output = self.actor_module(input_ids=input_ids,
                                            attention_mask=attention_mask,
@@ -148,10 +209,14 @@ class DataParallelPPOActor(BasePPOActor):
                                            **multi_modal_inputs,
                                            use_cache=False)  # prevent model thinks we are generating
                 logits = output.logits
-                logits.div_(temperature)
+                if temperature != 1.0:  # x / 1.0 == x bit for bit
+                    logits.div_(temperature)
                 logits = logits[:, -response_length - 1:-1, :]  # (bsz, response_length, vocab_size)
                 log_probs = logprobs_from_logits(logits, micro_batch['responses'])
-                entropy = verl_F.entropy_from_logits(logits)  # (bsz, response_length)
+                entropy = None
+                if calc_entropy:
+                    with torch.set_grad_enabled(torch.is_grad_enabled() and entropy_grad):
+                        entropy = verl_F.entropy_from_logits(logits)  # (bsz, response_length)
 
             return entropy, log_probs
 
@@ -211,7 +276,8 @@ class DataParallelPPOActor(BasePPOActor):
                 micro_batch = {**micro_batch.batch, **micro_batch.non_tensor_batch}
 
             with torch.no_grad():
-                _, log_probs = self._forward_micro_batch(micro_batch, temperature=temperature)
+                # the entropy is not used here; skipping it leaves log_probs bit-identical
+                _, log_probs = self._forward_micro_batch(micro_batch, temperature=temperature, calc_entropy=False)
             log_probs_lst.append(log_probs)
         log_probs = torch.concat(log_probs_lst, dim=0)
 
@@ -298,8 +364,13 @@ class DataParallelPPOActor(BasePPOActor):
                     loss_agg_mode = self.config.get("loss_agg_mode", "token-mean")
                     grpo_select_alpha = self.config.get("grpo_select_alpha", 0.0)
 
+                    # entropy stays in the autograd graph unless the switch is on and the coefficient is 0
+                    entropy_grad = not (self.entropy_no_grad_if_coeff_zero and entropy_coeff == 0)
+
                     # all return: (bsz, response_length)
-                    entropy, log_prob = self._forward_micro_batch(micro_batch=data, temperature=temperature)
+                    entropy, log_prob = self._forward_micro_batch(micro_batch=data,
+                                                                  temperature=temperature,
+                                                                  entropy_grad=entropy_grad)
 
                     pg_loss, pg_clipfrac, ppo_kl, pg_clipfrac_lower = core_algos.compute_policy_loss(
                         old_log_prob=old_log_prob,
@@ -316,7 +387,10 @@ class DataParallelPPOActor(BasePPOActor):
                     entropy_loss = verl_F.masked_mean(entropy, response_mask)
                     
                     # compute policy loss
-                    policy_loss = pg_loss - entropy_loss * entropy_coeff
+                    if entropy_grad:
+                        policy_loss = pg_loss - entropy_loss * entropy_coeff
+                    else:
+                        policy_loss = pg_loss  # == pg_loss - finite * 0.0
 
                     # reject sampling loss
                     if grpo_select_alpha != 0.0:

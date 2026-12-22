@@ -38,6 +38,7 @@ from verl.single_controller.base import Worker
 from verl.single_controller.ray import RayResourcePool, RayWorkerGroup, RayClassWithInitArgs
 from verl.single_controller.ray.base import create_colocated_worker_cls
 from verl.trainer.ppo import core_algos
+from verl.trainer.ppo.reward_reuse import final_token_level_scores
 from verl.utils.seqlen_balancing import get_seqlen_balanced_partitions, log_seqlen_unbalance
 from verl.utils.checkpoint.checkpoint_manager import find_latest_ckpt_path
 from verl.utils.dataset.rl_dataset import RLHFDataset, collate_fn
@@ -1367,13 +1368,13 @@ class RayPPOTrainer(object):
                     
                     with _timer('reward', timing_raw):
                         print("Cal rewards begin.")
-                        if self.use_rm:
-                            reward_tensor = self.rm_wg.compute_rm_score(batch)
-                            batch = batch.union(reward_tensor)
-
-                        # we combine with rule-based rm
-                        reward_tensor = self.reward_fn(batch)
-                        batch.batch['token_level_scores'] = reward_tensor
+                        # trainer.reuse_first_reward (default False): keep the scores of the first pass
+                        batch = final_token_level_scores(
+                            batch,
+                            self.reward_fn,
+                            reuse_first_reward=self.config.trainer.get('reuse_first_reward', False),
+                            use_rm=self.use_rm,
+                            rm_wg=self.rm_wg if self.use_rm else None)
                         print("Cal rewards end.")
 
 

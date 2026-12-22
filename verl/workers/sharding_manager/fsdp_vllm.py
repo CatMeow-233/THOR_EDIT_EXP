@@ -39,6 +39,7 @@ from verl.third_party.vllm import vllm_version
 from verl.utils.vllm_utils import TensorLoRARequest, VLLMHijack, is_version_ge, patch_vllm_moe_model_weight_loader
 
 from .base import BaseShardingManager
+from .colocate_order import wake_up_accepts_tags, sync_then_offload_then_kv
 
 logger = logging.getLogger(__file__)
 logger.setLevel(os.getenv('VERL_PPO_LOGGING_LEVEL', 'WARN'))
@@ -64,6 +65,10 @@ class FSDPVLLMShardingManager(BaseShardingManager):
 
         self.model_config = model_config
         self.device_mesh = device_mesh
+
+        # Set by the worker when rollout.offload_actor_before_kv_cache is on (default None:
+        # stock order). Called between the weight sync and the KV-cache wake-up.
+        self.offload_actor_before_kv_cache = None
 
         # Full params
         self.full_params = full_params
@@ -95,6 +100,12 @@ class FSDPVLLMShardingManager(BaseShardingManager):
         load_format = 'hf' if self.full_params else 'dtensor'
         if vllm_version in ('0.4.2', '0.5.4', '0.6.3'):
             self.inference_engine.sync_model_weights(params, load_format=load_format)
+        elif self.offload_actor_before_kv_cache is not None and wake_up_accepts_tags(self.inference_engine):
+            params_box = [params]
+            params = None
+            sync_then_offload_then_kv(self.inference_engine, params_box,
+                                      lambda p: self.update_params(p, peft_config=None),
+                                      self.offload_actor_before_kv_cache)
         else:
             self.inference_engine.wake_up()
             # TODO(ZSL): deal with 'hf' format
