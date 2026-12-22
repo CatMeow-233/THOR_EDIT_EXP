@@ -357,10 +357,13 @@ def test_half_precision_slow_storage_warns_when_rate_is_rounded_away(dtype, slow
     if warns:
         assert "rounded away" in msgs[0] and str(dtype) in msgs[0]
         assert all(w.filename == __file__ for w in caught)  # stacklevel points at the caller
-    # the default slow_dtype never warns, whatever the requested dtype
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    # the default slow_dtype never warns about slow_rate; fast is stored in ``dtype`` and stalls all the same
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         FastSlowMemory(D, fast_rate, slow_rate, consolidate_every=1).init(2, dtype=dtype)
+    msgs = [str(w.message) for w in caught]
+    assert len(msgs) == (1 if fast_rate == 2e-3 else 0), msgs
+    assert all("fast_rate" in m and "slow_rate" not in m for m in msgs)
 
 
 @pytest.mark.parametrize(

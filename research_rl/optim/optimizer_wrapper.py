@@ -163,7 +163,14 @@ class HookedOptimizer(Optimizer):
     resumed with an fp32 model) are never applied, because an optimizer load does not rewrite model
     weights; a warning names them when they differ from the parameters (copy
     ``state["research_rl"]["precision"]["masters"][i]`` into flat parameter ``i`` yourself to
-    resume exactly). Load the optimizer state *after* the model weights (as HF does).
+    resume exactly). Load the optimizer state *after* the model weights (as HF does). A load that
+    raises (e.g. a rule refuses its saved state) leaves the wrapper, its rules, the masters and the inner
+    optimizer as they were, provided the ``load_state_dict`` of the rules and of the inner optimizer assign
+    new values to their own attributes (as all rules in this package and ``torch.optim.Optimizer`` do) instead
+    of changing them in place; child optimizers held by a composite inner optimizer are not restored.
+
+    ``named_parameters`` must name every optimised parameter once: several names for one tied weight
+    (``named_parameters(remove_duplicate=False)``) are a ``ValueError``.
     """
 
     # 修正：不可經 __getattr__ 轉送 fused inner 的 True；設為 False 後 GradScaler 會自己還原縮放並跳過 inf 步。
@@ -202,6 +209,7 @@ class HookedOptimizer(Optimizer):
         self._named: list[tuple[str, torch.nn.Parameter]] = [
             (n, p) for n, p in self._known if id(p) in optimised
         ]
+        self._refuse_aliases([p for _, p in self._named])
         known = {id(p) for _, p in self._named}
         for g in inner.param_groups:
             for p in g["params"]:
@@ -281,12 +289,31 @@ class HookedOptimizer(Optimizer):
     def zero_grad(self, set_to_none: bool = True) -> None:
         self.inner.zero_grad(set_to_none=set_to_none)
 
+    def _refuse_aliases(self, params: Iterable[torch.Tensor]) -> None:
+        # 修正：同一參數有多個名稱時，規則會對它套用多次、裁剪範數也重複計算，直接拒絕。
+        names: dict[int, list[str]] = {}
+        for n, p in self._known:
+            names.setdefault(id(p), []).append(n)
+        aliased = {id(p): names[id(p)] for p in params if len(names.get(id(p), ())) > 1}
+        if aliased:
+            raise ValueError(
+                f"HookedOptimizer: {len(aliased)} optimised parameters have several names (tied weights?): "
+                f"{list(aliased.values())[:5]}. Every update rule and the clip norm would count them once per "
+                "name; pass each parameter once, as model.named_parameters() does"
+            )
+
     def add_param_group(self, param_group: dict[str, Any]) -> None:
         self.inner.add_param_group(param_group)
         if "inner" in self.__dict__:  # called by Optimizer internals only after construction
             known = {id(p) for _, p in self._named}
             params = param_group["params"]
-            for p in [params] if isinstance(params, torch.Tensor) else params:
+            params = [params] if isinstance(params, torch.Tensor) else params
+            try:
+                self._refuse_aliases(params)
+            except ValueError:
+                self.inner.param_groups.pop()
+                raise
+            for p in params:
                 if id(p) not in known:
                     # 修正：後加入的參數沿用建構時給的名稱，否則遮罩會因為名稱變成 <unnamed> 而不作用。
                     names = [n for n, q in self._known if q is p] or [f"<unnamed:{id(p)}>"]
@@ -779,19 +806,29 @@ class HookedOptimizer(Optimizer):
         extra = state_dict.pop(_STATE_KEY, None)
         rule_states = self._match_rule_states(extra)  # strict mode fails before anything is loaded
         precision = extra.get("precision") if isinstance(extra, dict) else None
+        steps = ("nominal_steps", "applied_updates", "skipped_steps")
+        counters = {k: int(extra.get(k, 0)) for k in steps} if extra is not None else {}
         self._warn_unused_masters(precision)
-        if self.master_weights:
-            self._load_masters(precision)
-            self._load_inner_on_masters(state_dict)
-        else:
-            self.inner.load_state_dict(state_dict)
-        if extra is None:
-            return
-        self.nominal_steps = int(extra.get("nominal_steps", 0))
-        self.applied_updates = int(extra.get("applied_updates", 0))
-        self.skipped_steps = int(extra.get("skipped_steps", 0))
-        for rule, saved in rule_states:
-            rule.load_state_dict(saved)
+        # 修正：規則會驗證自己的狀態（遮罩 SHA、版面…），所以先載入規則；任何一步失敗就全部還原，
+        # 不可留下別次執行的 Adam 動量與步數。
+        attributes_before = [(o, dict(vars(o))) for o in (self.inner, *(rule for rule, _ in rule_states))]
+        masters_before = (dict(self._masters), dict(self._fingerprints), dict(self._served))
+        try:
+            for rule, saved in rule_states:
+                rule.load_state_dict(saved)
+            if self.master_weights:
+                self._load_masters(precision)
+                self._load_inner_on_masters(state_dict)
+            else:
+                self.inner.load_state_dict(state_dict)
+        except BaseException:
+            for owner, attributes in attributes_before:
+                vars(owner).clear()
+                vars(owner).update(attributes)
+            self._masters, self._fingerprints, self._served = masters_before
+            raise
+        for name, value in counters.items():
+            setattr(self, name, value)
 
     @torch.no_grad()
     def _warn_unused_masters(self, precision: Any) -> None:

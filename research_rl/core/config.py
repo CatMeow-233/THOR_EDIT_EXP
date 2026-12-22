@@ -11,6 +11,7 @@ the framework: ``seed`` and ``output_dir`` are replaced (with a warning) by the 
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import re
@@ -27,7 +28,7 @@ class ConfigError(ValueError):
     pass
 
 
-_SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,127}$")
+_SAFE_COMPONENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]{0,127}")
 
 
 # 修正：載入階段就檢查常見的 HF 數值參數（PyYAML 會把 1e-5 讀成字串）；其餘欄位由介面卡依 TRL 型別檢查。
@@ -36,16 +37,14 @@ _NUMERIC_TRAINER_ARGS = frozenset(
     per_device_train_batch_size per_device_eval_batch_size gradient_accumulation_steps warmup_steps
     logging_steps save_steps eval_steps save_total_limit label_smoothing_factor temperature top_p top_k min_p
     beta epsilon num_generations num_iterations steps_per_generation max_completion_length max_length
-    data_seed""".split()
+    data_seed""".split()  # noqa: SIM905
 )
 
 
 def numeric_string_error(key: str, value: str) -> ConfigError:
     hint = ""
-    try:
+    with contextlib.suppress(ValueError):
         hint = f"; write {float(value)!r} without quotes (YAML 1.1 needs the dot: 1.0e-5, not 1e-5)"
-    except ValueError:
-        pass
     return ConfigError(f"trainer.args.{key} must be a number, got the string {value!r}{hint}")
 
 
@@ -54,9 +53,10 @@ def _require_bool(name: str, value: Any) -> None:
         raise ConfigError(f"{name} must be a bool (true/false without quotes), got {value!r}")
 
 
-def _is_safe_path_component(value: str) -> bool:
+def _is_safe_path_component(value: Any) -> bool:
     """study_id / run_name become directory names: no separators, no '..', no leading dot."""
-    return bool(_SAFE_COMPONENT.match(value)) and ".." not in value
+    # 修正：用 fullmatch（"$" 會放過尾端換行）；非字串一律不合格。
+    return isinstance(value, str) and bool(_SAFE_COMPONENT.fullmatch(value)) and ".." not in value
 
 
 @dataclass
@@ -176,10 +176,16 @@ class ExperimentConfig:
             raise ConfigError(f"tags must be a list of strings, got {self.tags!r}")
         if not isinstance(self.extra, dict):
             raise ConfigError(f"extra must be a mapping, got {self.extra!r}")
-        if not isinstance(self.study_id, str) or not _is_safe_path_component(self.study_id):
+        if not _is_safe_path_component(self.study_id):
             raise ConfigError(f"invalid study_id {self.study_id!r} (letters, digits, '-', '_', '.' only)")
         if self.run_name is not None and not _is_safe_path_component(self.run_name):
             raise ConfigError(f"invalid run_name {self.run_name!r} (letters, digits, '-', '_', '.' only)")
+        # 修正：沒給 run_name 時，目錄名由 trainer.algorithm 組成，同樣不可逃出 output_dir。
+        if not _is_safe_path_component(self.resolved_run_name):
+            raise ConfigError(
+                f"trainer.algorithm {self.trainer.algorithm!r} gives the unsafe default run name "
+                f"{self.resolved_run_name!r} (letters, digits, '-', '_', '.' only)"
+            )
         if self.config_version != CONFIG_VERSION:
             raise ConfigError(
                 f"config_version {self.config_version!r} is not supported (expected {CONFIG_VERSION!r})"

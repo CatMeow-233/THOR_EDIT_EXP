@@ -121,7 +121,8 @@ def mean_with_bootstrap_ci(
     Procedure (exactly): ``rng = numpy.random.default_rng(seed)``; draw an index matrix
     ``rng.integers(0, n, size=(n_resamples, n))``; resample means are the row means of
     ``values[idx]``; the interval is ``numpy.quantile(means, [(1-confidence)/2, (1+confidence)/2])``
-    with linear interpolation. A single value gives a degenerate interval ``[x, x]``.
+    with linear interpolation. A single value gives a degenerate interval ``[x, x]``. The index matrix is
+    drawn a few rows at a time (at most ``max(n, 4M)`` elements in memory), with bit-identical results.
     """
     if isinstance(values, torch.Tensor):
         x = values.detach().cpu().double().reshape(-1).numpy()
@@ -136,8 +137,14 @@ def mean_with_bootstrap_ci(
     if not np.all(np.isfinite(x)):
         raise ValueError("values must be finite")
     rng = np.random.default_rng(seed)
-    idx = rng.integers(0, x.size, size=(n_resamples, x.size))
-    means = x[idx].mean(axis=1)
+    # 修正：分批抽列；連續呼叫 integers() 沿用同一條亂數流，結果與一次抽整個矩陣逐位元相同。
+    rows = _position_chunks(n_resamples, x.size)
+    means = np.concatenate(
+        [
+            x[rng.integers(0, x.size, size=(min(rows.step, n_resamples - start), x.size))].mean(axis=1)
+            for start in rows
+        ]
+    )
     alpha = 1.0 - confidence
     low, high = np.quantile(means, [alpha / 2.0, 1.0 - alpha / 2.0])
     return MeanCI(

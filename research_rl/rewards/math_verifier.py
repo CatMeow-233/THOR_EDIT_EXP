@@ -20,7 +20,17 @@ length-bounded string; nothing is ``eval``-ed, no sympy, no signal-based timeout
      ``strict_boxed=True`` exactly one *distinct* boxed answer must exist (distinct = different after
      normalisation and numeric canonicalisation, so ``\\boxed{1}`` and ``\\boxed{1.0}`` agree), and a
      completion without any box is a ``format_error``. ``\\boxed`` not followed by ``{`` is ignored.
-   * ``"gsm8k"``: the answer span after the last ``####``.
+   * ``"gsm8k"``: the answer span after the last ``####`` that is not a markdown heading. A heading is
+     ``####`` followed by a word with more text after it (``#### Step 1: add``, ``#### Let's add``) or
+     by a label and a title (``#### 2. Add``, ``#### (a) Add``, ``#### 1st step``). A label counts as a
+     heading only if an answer (for a later extractor) or a word heading follows it, so ``#### 18. That is
+     the total.`` stays an answer even after an earlier ``the answer is 17``. If all ``####`` are headings,
+     the later extractors decide when their answer contains a digit or LaTeX, or is a text after
+     ``Answer:`` below the headings; otherwise (nothing found, ``Because the answer is positive``) the
+     last heading is read as a textual answer (``#### Yes`` -> ``Yes``). Heuristic: over a textual
+     ``####`` answer with more text after it, a numeric ``####`` or ``the answer is 5`` elsewhere wins, and
+     below a heading a purely textual ``the answer is Paris`` is not found. Not detected as headings: titles starting with a symbol, an emoji or
+     an unpunctuated single letter or number (``#### A quick check``, ``#### 2 ways``).
    * ``"answer_phrase"``: the answer span after the last ``Answer:`` / ``answer is`` /
      ``final answer is`` (case-insensitive; markdown ``**Answer:**`` / ``**Final Answer**:`` included).
 
@@ -33,12 +43,18 @@ length-bounded string; nothing is ``eval``-ed, no sympy, no signal-based timeout
    -> ``5``, ``Answer: (1, 2]`` -> ``(1,2]``, ``Answer: x^2 + 1`` -> ``x^2+1``, ``The answer is $18.``
    -> ``18`` (an unclosed ``$``, or one whose closing ``$`` is followed by a digit, is a currency sign). This is a heuristic: a multi-word textual answer
    keeps only its first word, and units written as words are dropped. The rest of the line is trailing
-   text. A ``####`` reference is reduced with the same rule.
+   text. A ``####`` reference is reduced with the same rules.
 
-   ``"answer_phrase"`` additionally (a) skips leading adverbs (``clearly 12`` / ``approximately 12`` ->
-   ``12``) and (b) keeps *all* candidates of a multi-candidate answer (``12 or 13``, ``12, 13``), so it
-   never equals one of them unless all candidates have the same value. The answer must be on the same line
-   as the phrase (``Answer:`` followed by a newline is a ``format_error``).
+   Both keep *all* numeric candidates of a multi-candidate answer (``12 or 13``, ``12, 13``), so it
+   never equals one of them unless all candidates have the same value. Detected is only a plain number
+   on the same line right after ``or`` / ``and`` / ``vs`` / a comma, optionally with adverbs or ``else`` /
+   ``even`` / ``also`` in between; a comma followed by a calculation (``7, 3 + 4 = 7``) is commentary. In all
+   other cases (``7 dollars or 999 dollars``, ``7 or x``, ``7; 999``, ``7 or`` + newline + ``999``) the
+   first candidate is graded: a policy can still hedge that way.
+
+   ``"answer_phrase"`` additionally skips leading adverbs (``clearly 12`` / ``approximately 12`` ->
+   ``12``). The answer must be on the same line as the phrase (``Answer:`` followed by a newline is a
+   ``format_error``).
 
    Nothing found -> ``no_answer``.
 4. **Trailing text** - default: reasoning text before/after the answer is allowed (for every extractor).
@@ -58,7 +74,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from fractions import Fraction
-from typing import Any
+from typing import Any, NamedTuple
 
 from research_rl.core.registry import VERIFIERS
 from research_rl.rewards.verifier_interface import BaseVerifier, RewardScheme, Status
@@ -77,6 +93,12 @@ _ANSWER_PHRASE_RE = re.compile(
     r"\b(?:final\s+)?answer(?:\s+is\b[ \t]*:?|[ \t]*(?:\*\*[ \t]*)?:)",
     re.IGNORECASE,  # no ambiguous runs
 )
+_HASHES_RE = re.compile(r"#{4,}")
+# First token of a possible markdown heading: "Step" / "Let's" / "Step-by-step" / "Step1:" / "Answer:5" ...
+_TITLE_WORD_RE = re.compile(r"[^\W\d_]{2,}(?:[-'’][^\W\d_]+)*[0-9]{0,2}(?:[:：].*)?")
+# ... or a label before a title: "1." / "2)" / "(a)" / "A." / "1st"
+_TITLE_LABEL_RE = re.compile(r"\(?(?:[0-9]{1,2}|[A-Za-z])[.):：]+|[0-9]{1,2}(?:st|nd|rd|th)[.:]?")
+_NUMERIC_RE = re.compile(r"[0-9\\$]")
 _ALLOWED_TRAILING_RE = re.compile(r"(?:\s|\$|\\\]|\\\)|\.|\*)*")
 _LEFT_RIGHT_RE = re.compile(r"\\(?:left|right)(?:\.|(?![A-Za-z]))")  # "\left." / "\right." = null delimiter
 _LEAD_RE = re.compile(r"[ \t*]*")
@@ -96,11 +118,14 @@ _THIN_RE = re.compile(r"\\[,;: ]|~")
 _MIXED_RE = re.compile(r"([-+]?[0-9]+)\s+([0-9]+)\s*/\s*([0-9]+)\.?")
 # 修正：答案片語的候選偵測與開頭副詞（"12 or 13" 不可算 12；"clearly 12" 要抽出 12）。
 _LEAD_ADVERBS = frozenset(
-    "clearly approximately about around roughly exactly simply just obviously definitely probably likely "
+    "clearly approximately about around roughly exactly simply just obviously definitely probably likely "  # noqa: SIM905
     "possibly maybe perhaps therefore thus hence indeed actually precisely certainly surely evidently".split()
 )
-_COPULAS = frozenset("is are was were isn't aren't would could can cannot".split())
+_HEDGE_SEPARATORS = frozenset(("or", "and", "vs", "vs.", "versus"))
+_HEDGE_FILLERS = _LEAD_ADVERBS | {"else", "even", "also"}
+_COPULAS = frozenset("is are was were isn't aren't would could can cannot".split())  # noqa: SIM905
 _CANDIDATE_RE = re.compile(r"[-+]?\$?[-+]?(?:[0-9]+(?:[.,][0-9]+)*|\.[0-9]+)(?:/[0-9]+)?(?:\\?%)?")
+_OPERATORS = frozenset("+ - * / = × · ÷ \\times \\cdot \\div".split())  # noqa: SIM905
 _UNICODE_MINUS = ("\u2212", "\ufe63", "\uff0d")
 _TIMES_TEN = ("\\times10^", "\\cdot10^", "×10^", "*10^")
 _DEGREE_MARKERS = ("^{\\circ}", "^\\circ", "\\degree", "°")
@@ -110,6 +135,18 @@ class _FormatError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class _Found(NamedTuple):
+    raw: str
+    start: int  # of the marker / phrase / box
+    end: int  # of the answer span
+    extractor: str
+    explicit: bool = True  # False: only words after "the answer is" ("... is positive"), maybe commentary
+
+    @property
+    def numeric(self) -> bool:
+        return self.extractor == "boxed" or _NUMERIC_RE.search(self.raw) is not None
 
 
 def normalize_answer(answer: str, *, strip_percent: bool = True, strip_degrees: bool = True) -> str:
@@ -301,6 +338,51 @@ def _is_word(token: str) -> bool:
     return _WORD_RE.fullmatch(token.strip(_WORD_STRIP)) is not None
 
 
+def _hash_markers(text: str) -> list[tuple[int, str]]:
+    """``(end of the marker, kind)`` per ``####``; kind: ``"word"`` / ``"label"`` title, or ``""`` (an answer)."""
+    content_end = len(text.rstrip())
+    markers = []
+    for m in _HASHES_RE.finditer(text):
+        line_end = text.find("\n", m.end())
+        line_end = len(text) if line_end < 0 else line_end
+        window = min(line_end, m.end() + 256)  # bounded, so that many markers stay linear
+        tokens = (t for t in _TOKEN_RE.finditer(text, m.end(), window) if t.group().strip("*"))
+        first = next(tokens, None)
+        core = "" if first is None else first.group().strip("*")
+        kind = ""
+        title = core.strip(_WORD_STRIP)
+        if first is not None and _TITLE_WORD_RE.fullmatch(title):
+            kind = (
+                "word" if first.end() < content_end or ":" in title else ""
+            )  # "#### Paris" at the end: answer
+        elif _TITLE_LABEL_RE.fullmatch(core) and next(tokens, None) is not None:
+            kind = "label"
+        markers.append((m.end(), kind))
+    return markers
+
+
+def _answer_marker(markers: list[tuple[int, str]], later: _Found | None) -> int | None:
+    """End of the ``####`` that holds the answer, or ``None`` if all are headings and ``later`` is the answer."""
+    # 修正：Markdown 標題 "#### Step 1" 不是 GSM8K 的答案標記，不可蓋過後面的 "Answer: 5"；
+    # 但 "#### 18. That is the total." 仍是答案，不可被更早的 "the answer is 17" 取代。
+    title_follows = False
+    for end, kind in reversed(markers):
+        answered_below = later is not None and later.explicit and later.start >= end
+        if not kind or (kind == "label" and not answered_below and not title_follows):
+            return end
+        title_follows = True
+    last_end = markers[-1][0]  # a word title, or a label with an answer below it
+    if later is not None and (later.numeric or (later.explicit and later.start >= last_end)):
+        return None
+    return last_end
+
+
+def _hash_answer(text: str, start: int, max_chars: int) -> tuple[str, int]:
+    """:func:`_line_answer` after a ``####`` marker, keeping every candidate of a hedged answer."""
+    raw, end = _line_answer(text, start, max_chars)
+    return _keep_candidates(text, start, raw, end, max_chars)
+
+
 def _phrase_answer(text: str, start: int, max_chars: int) -> tuple[str, int]:
     """:func:`_line_answer` plus the ``answer_phrase`` rules (module docstring, step 3)."""
     line_end = text.find("\n", start)
@@ -312,8 +394,15 @@ def _phrase_answer(text: str, start: int, max_chars: int) -> tuple[str, int]:
             start = tok.start()
             break
     raw, end = _line_answer(text, start, max_chars)
+    return _keep_candidates(text, start, raw, end, max_chars)
+
+
+def _keep_candidates(text: str, start: int, raw: str, end: int, max_chars: int) -> tuple[str, int]:
+    """Extend the answer span ``raw`` (ending at ``end``) by further candidates of the same line."""
     if not raw or len(raw) > max_chars:
         return raw, end
+    line_end = text.find("\n", start)
+    line_end = len(text) if line_end < 0 else line_end
     # 修正：「12 or 13」「12, 13」有多個候選，整段一起保留，不可只取第一個來給分。
     parts, span_end = [raw], end
     while True:
@@ -344,9 +433,9 @@ def _next_candidate(text: str, end: int, stop: int) -> tuple[str, str, int] | No
             continue
         if core == "," and not sep:
             sep = ","
-        elif word in ("or", "and"):
+        elif word in _HEDGE_SEPARATORS:
             sep = word
-        elif sep and word in _LEAD_ADVERBS:
+        elif sep and word in _HEDGE_FILLERS:
             continue
         else:
             break
@@ -369,7 +458,10 @@ def _next_candidate(text: str, end: int, stop: int) -> tuple[str, str, int] | No
     if cand.endswith((",", ".", ";", ":", "?")):
         return sep, bare, cand_end
     following = _TOKEN_RE.search(text, cand_end, stop)
-    word = "" if following is None else following.group().strip("*.,;:?!()").lower()
+    follower = "" if following is None else following.group()
+    if sep == "," and follower in _OPERATORS:
+        return None  # "7, 3 + 4 = 7": a calculation, not a second candidate
+    word = follower.strip("*.,;:?!()").lower()
     if word in _COPULAS or (sep == "," and _is_word(word) and word not in ("or", "and")):
         return None  # "5, 6 is wrong" / "5, 2 more than 3": a new clause about another number
     return sep, bare, cand_end
@@ -513,8 +605,8 @@ class MathVerifier(BaseVerifier):
         boxes = _find_boxes(ref)
         if boxes:
             ref = _unwrap_box(boxes[-1][0])
-        elif "####" in ref:
-            ref = _line_answer(ref, ref.rfind("####") + 4, self.max_answer_chars)[0]
+        elif (markers := _hash_markers(ref)) and (start := _answer_marker(markers, None)) is not None:
+            ref = _hash_answer(ref, start, self.max_answer_chars)[0]
         if len(ref) > self.max_answer_chars:
             raise ValueError("reference answer longer than max_answer_chars")
         normalized = self.normalize(ref)
@@ -522,9 +614,9 @@ class MathVerifier(BaseVerifier):
             raise ValueError("empty reference answer")
         return normalized
 
-    def _extract(self, text: str) -> tuple[str, int, str] | None:
-        """``(raw_answer, end_of_answer_span, extractor)`` or ``None``; raises ``_FormatError``."""
-        for extractor in self.extractors:
+    def _extract(self, text: str, extractors: Sequence[str]) -> _Found | None:
+        """Answer of the first extractor that finds one, or ``None``; raises ``_FormatError``."""
+        for i, extractor in enumerate(extractors):
             if extractor == "boxed":
                 boxes = _find_boxes(text)
                 if not boxes:
@@ -539,19 +631,32 @@ class MathVerifier(BaseVerifier):
                     if len(keys) > 1:
                         raise _FormatError("conflicting_boxes")
                 content, end = boxes[-1]
-                return _unwrap_box(self._bounded(content)), end, "boxed"
+                return _Found(_unwrap_box(self._bounded(content)), end - len(content), end, "boxed")
             if extractor == "gsm8k":
-                idx = text.rfind("####")
-                if idx >= 0:
-                    answer, end = _line_answer(text, idx + 4, self.max_answer_chars)
-                    return answer, end, "gsm8k"
+                markers = _hash_markers(text)
+                if not markers:
+                    continue
+                later = None
+                if any(kind for _, kind in markers):
+                    try:
+                        later = self._extract(text, extractors[i + 1 :])
+                    except _FormatError:  # e.g. no box: no evidence that a "####" is a heading
+                        later = None
+                start = _answer_marker(markers, later)
+                if start is None:
+                    return later
+                answer, end = _hash_answer(text, start, self.max_answer_chars)
+                return _Found(answer, start, end, "gsm8k")
             if extractor == "answer_phrase":
                 last = None
                 for last in _ANSWER_PHRASE_RE.finditer(text):  # noqa: B007 - we want the last match
                     pass
                 if last is not None:
                     answer, end = _phrase_answer(text, last.end(), self.max_answer_chars)
-                    return answer, end, "answer_phrase"
+                    explicit = bool(answer) and (
+                        last.group().endswith(":") or _NUMERIC_RE.search(answer) is not None
+                    )
+                    return _Found(answer, last.start(), end, "answer_phrase", explicit)
         return None
 
     def _bounded(self, raw: str) -> str:
@@ -583,14 +688,13 @@ class MathVerifier(BaseVerifier):
         if not text.strip():
             return "no_answer", None, ref, {**details, "reason": "empty_completion"}
         try:
-            found = self._extract(text)
+            found = self._extract(text, self.extractors)
             if found is None:
                 return "no_answer", None, ref, {**details, "reason": "no_answer_found"}
-            raw, end, extractor = found
-            details["extractor"] = extractor
-            if self.strict_trailing and not _ALLOWED_TRAILING_RE.fullmatch(text, end):
+            details["extractor"] = found.extractor
+            if self.strict_trailing and not _ALLOWED_TRAILING_RE.fullmatch(text, found.end):
                 raise _FormatError("trailing_text")
-            answer = self._checked_answer(raw)
+            answer = self._checked_answer(found.raw)
         except _FormatError as exc:
             return "format_error", None, ref, {**details, "reason": exc.reason}
         status: Status = "correct" if self.equivalent(answer, ref) else "incorrect"

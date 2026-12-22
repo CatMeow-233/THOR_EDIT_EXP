@@ -116,10 +116,17 @@ def load_components(
     """Restore registered components; returns the names that were restored.
 
     ``strict=True`` raises :class:`CheckpointError` (before anything is restored) when a registered
-    component has no saved state.
+    component has no saved state, including when the components file itself is missing.
     """
     path = Path(checkpoint_dir) / COMPONENTS_FILE
-    if not components or not path.exists():
+    if not components:
+        return []
+    if not path.exists():
+        if strict:  # 修正：整個檔案不存在也是「沒有存檔狀態」
+            raise CheckpointError(
+                f"{path} does not exist, so the registered components {sorted(components)} have no saved "
+                "state; pass allow_incomplete_checkpoint=True to resume with them in their initial state"
+            )
         return []
     saved = torch.load(path, map_location="cpu", weights_only=True)
     missing = sorted(set(components) - set(saved))
@@ -211,6 +218,15 @@ def checkpoint_run_id(checkpoint_dir: str | Path) -> str | None:
     return run_id if isinstance(run_id, str) else None
 
 
+def _corrupt_state(checkpoint_dir: Path) -> bool:
+    """The state file exists but does not hold a JSON object (an old-format state is *not* corrupt)."""
+    path = checkpoint_dir / RESEARCH_STATE_FILE
+    try:
+        return path.exists() and not isinstance(json.loads(path.read_text()), dict)
+    except (OSError, ValueError):
+        return True
+
+
 def read_run_marker(output_dir: str | Path) -> str | None:
     """``run_id`` of the run that owns ``output_dir`` (``None`` if there is no readable marker)."""
     try:
@@ -271,11 +287,17 @@ def find_resumable_checkpoint(
         owner = next(iter(known))
     own = [d for d in dirs if owner is not None and ids[d] == owner]
     # 沒有狀態檔＝存檔途中被中斷（或檔案遺失）：不可安靜跳過，交給完整性檢查報錯。
-    stateless = [d for d in dirs if not (d / RESEARCH_STATE_FILE).exists()]
+    # 修正：狀態檔損壞也一樣，不可安靜退回較舊的檢查點。
+    stateless = [d for d in dirs if not (d / RESEARCH_STATE_FILE).exists() or _corrupt_state(d)]
     newest_own = own[-1] if own else None
     if stateless and (newest_own is None or dirs.index(stateless[-1]) > dirs.index(newest_own)):
+        fallback = f" (the newest complete one of this run is {newest_own})" if newest_own else ""
+        if _corrupt_state(stateless[-1]):  # allow_incomplete cannot help: loading it fails as well
+            raise CheckpointError(
+                f"{stateless[-1] / RESEARCH_STATE_FILE} is corrupt or unreadable, so it cannot be checked "
+                f"which run wrote this checkpoint. Pass the path of a complete checkpoint{fallback}"
+            )
         if not allow_incomplete:
-            fallback = f" (the newest complete one of this run is {newest_own})" if newest_own else ""
             raise CheckpointError(
                 f"checkpoint {stateless[-1]} is incomplete, missing: {RESEARCH_STATE_FILE}. Pass the path of a "
                 f"complete checkpoint{fallback}, or allow_incomplete_checkpoint=True"

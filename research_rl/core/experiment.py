@@ -41,6 +41,10 @@ NOT_TESTED = "NOT_TESTED"
 RECORD_VERSION = "1.0"
 
 
+# What _jsonable writes for non-finite floats, mapped back when a metric history is rebuilt.
+_NONFINITE = {str(x): x for x in (math.nan, math.inf, -math.inf)}
+
+
 def _jsonable(value: Any) -> Any:
     """Best-effort JSON conversion for logs/records (NaN/inf -> strings, tensors/numpy -> numbers)."""
     if isinstance(value, torch.Tensor):
@@ -169,7 +173,10 @@ class ExperimentRecorder:
 
     ``write=False`` (default on ranks other than 0) never touches the disk. ``defer=True`` leaves the
     files of an earlier run in the directory alone until :meth:`begin` / :meth:`resume_from` (training
-    starts) or an explicit log/evaluation/finalize call. Replaced files are kept as ``*.prev``.
+    starts) or an explicit log/evaluation/finalize call; ``defer=False`` starts fresh files right away.
+    Either way the replaced ``metrics.jsonl`` / ``record.json`` are kept as ``*.prev`` (one generation; a run
+    that never got a metric, checkpoint, evaluation, GPU measurement or final status does not replace the
+    ``*.prev`` of an earlier one). To add evaluations to a finished run, use :meth:`reopen`.
     """
 
     METRIC_KEYS = ("loss", "reward", "grad_norm", "num_tokens", "learning_rate")
@@ -217,6 +224,7 @@ class ExperimentRecorder:
             "environment": environment_info(),
             "hardware": {"gpu_metrics": NOT_TESTED},
         }
+        self._base_keys = frozenset(self.record)  # any other key was added with set_extra
         self._history: dict[str, list[float]] = {}
         # A previous run in the same directory: keep its rows/record aside. They are restored up to the
         # checkpoint step by resume_from(); a fresh (non-resumed) run starts with clean files.
@@ -228,7 +236,7 @@ class ExperimentRecorder:
         prior = any((self.run_dir / f).exists() for f in ("metrics.jsonl", "record.json", "config.json"))
         self._deferred = True
         if not (defer and prior):
-            self.begin(keep_previous=False)
+            self.begin()  # 修正：預設建構也要留 .prev，不可直接清空舊結果
 
     def _read_prior_files(self) -> None:
         self._prior_rows, self._prior_record = [], {}
@@ -265,6 +273,50 @@ class ExperimentRecorder:
         """``True`` while nothing has been written because the directory holds an earlier run's files."""
         return self._deferred
 
+    @classmethod
+    def reopen(cls, config: ExperimentConfig, run_dir: str | Path | None = None) -> ExperimentRecorder:
+        """Recorder that appends to the record of an earlier run, e.g. for a post-hoc evaluation.
+
+        Nothing on disk is replaced and every field is kept (model, steps, status, environment and hardware
+        still describe the training process), so ``add_evaluation`` alone is enough; ``finalize`` would set a
+        new status. Raises ``FileNotFoundError`` / ``ValueError`` if there is no readable ``record.json``.
+        """
+        path = (Path(run_dir) if run_dir is not None else config.run_dir) / "record.json"
+        if not path.exists():
+            raise FileNotFoundError(f"{path} does not exist: there is no run to reopen")
+        rec = cls(config, run_dir, defer=True)
+        if not rec._prior_record:
+            raise ValueError(f"{path} is unreadable: cannot append to it")
+        if rec._prior_record.get("config_sha256") != rec.record["config_sha256"]:
+            warnings.warn(
+                f"{path} was written with another config; its stored config is kept",
+                UserWarning,
+                stacklevel=2,
+            )
+        rec.record = {**rec.record, **rec._prior_record}
+        rec._rebuild_history(rec._prior_rows)
+        rec._deferred = False
+        if rec.write and rec.metrics_path.exists() and rec.metrics_path.read_bytes()[-1:] not in (b"", b"\n"):
+            with rec.metrics_path.open("a") as f:  # a row torn by a crash must not swallow the next one
+                f.write("\n")
+        return rec
+
+    def _prior_needs_copy(self) -> bool:
+        """Is there anything on disk worth a ``.prev`` copy (results, or a record that cannot be read)?"""
+        rec, path = self._prior_record, self.run_dir / "record.json"
+        if (
+            (self.metrics_path.exists() and self.metrics_path.stat().st_size > 0)
+            or rec.get("checkpoints")
+            or rec.get("evaluations")
+            or rec.get("status", "created") != "created"
+            or (rec.get("hardware") or {}).get("gpu_metrics", NOT_TESTED) != NOT_TESTED
+            or (path.exists() and not rec)
+        ):
+            return True
+        # Only identity or set_extra fields: keep them too, but not at the price of an earlier run's results.
+        identity = rec.get("model") or rec.get("dataset") or set(rec) - self._base_keys
+        return bool(identity) and not (self.run_dir / "record.json.prev").exists()
+
     def begin(self, *, keep_previous: bool = True) -> None:
         """Start writing (no-op if already started): fresh metrics file, config and record."""
         if not self._deferred:
@@ -273,7 +325,7 @@ class ExperimentRecorder:
         if not self.write:
             return
         self.run_dir.mkdir(parents=True, exist_ok=True)
-        if keep_previous:
+        if keep_previous and self._prior_needs_copy():
             for name in ("metrics.jsonl", "record.json"):
                 if (self.run_dir / name).exists():
                     shutil.copyfile(self.run_dir / name, self.run_dir / f"{name}.prev")
@@ -285,7 +337,9 @@ class ExperimentRecorder:
         """Continue the record of an interrupted run from checkpoint ``global_step``.
 
         Metric rows, checkpoints and evaluations of the previous run up to that step are kept (later
-        ones are discarded, they will be re-produced), and the metric history is rebuilt from them.
+        ones are discarded, they will be re-produced), and the metric history is rebuilt from them. All
+        other fields (model, dataset, steps, extras) are those of this object: the resumed training sets
+        them again. To append to a run without training it, use :meth:`reopen`.
         """
         if self._rows_logged:  # 同一個物件訓練中斷後再續訓：以磁碟上自己寫的內容為準
             self._flush()
@@ -294,13 +348,7 @@ class ExperimentRecorder:
         self.begin()
         if self.write:
             atomic_write_text(self.metrics_path, "".join(json.dumps(r) + "\n" for r in rows))
-        self._history = {}
-        for r in rows:
-            for k, v in r.items():
-                if k != "step" and isinstance(v, (int, float)) and not isinstance(v, bool):
-                    self._history.setdefault(k, []).append(float(v))
-            if "num_tokens" in r:
-                self.record["training_tokens"] = r["num_tokens"]
+        self._rebuild_history(rows)
         self.record["checkpoints"] = [
             c
             for c in self._prior_record.get("checkpoints", [])
@@ -314,6 +362,17 @@ class ExperimentRecorder:
         self.record["resume_history"] = list(self._prior_record.get("resume_history", []))
         self.record["resumed_from_step"] = int(global_step)
         self._flush()
+
+    def _rebuild_history(self, rows: list[dict[str, Any]]) -> None:
+        self._history = {}
+        for r in rows:
+            for k, v in r.items():
+                if isinstance(v, str):  # 修正：NaN/inf 存成字串，還原後才不會回報發散前的舊值
+                    v = _NONFINITE.get(v)
+                if k != "step" and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    self._history.setdefault(k, []).append(float(v))
+            if "num_tokens" in r:
+                self.record["training_tokens"] = r["num_tokens"]
 
     # ------------------------------------------------------------------ identity
     def set_model(self, model: Any, revision: Any = ..., hash_weights: bool | None = None) -> None:

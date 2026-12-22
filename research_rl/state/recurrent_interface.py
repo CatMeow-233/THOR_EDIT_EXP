@@ -9,7 +9,7 @@ depends only on row i of ``state`` and ``inputs`` (no batch statistics, no cross
   one state can have different dtypes per key,
 * ``read(state)`` – the readout tensor ``[B, ...]`` (one dtype),
 * ``update(state, inputs, active=None)`` – functional update (rows with ``active=False`` keep
-  their state),
+  their state; ``active`` has shape ``[B]``, it is never broadcast),
 * ``reset(state, row_mask)`` – re-initialise only the rows where ``row_mask`` is True,
 * ``state_dict()`` / ``load_state_dict()`` – hyper-parameters (tensors/primitives only).
 
@@ -140,15 +140,15 @@ class FastSlowMemory(RecurrentState):
       fp32 implementation, and ``slow`` too whenever it is stored in fp32 (default or ``None``).
     * :meth:`read` returns ``promote_types(fast dtype, slow dtype)`` (fp32 for a bf16 state with the
       default ``slow_dtype``; ``dtype`` itself whenever both keys share it).
-    * With half-precision slow storage (``slow_dtype=None`` and a bf16/fp16 state), :meth:`init` emits
-      a ``UserWarning`` when ``slow_rate`` or ``fast_rate`` is positive but below that dtype's relative
-      precision ``finfo(dtype).eps / 2`` (2**-8 for bf16, 2**-11 for fp16). The warning only marks
+    * :meth:`init` emits a ``UserWarning`` when a rate is positive but below the relative precision
+      ``finfo(dtype).eps / 2`` (2**-8 for bf16, 2**-11 for fp16) of the half-precision dtype *its own*
+      state is stored in: ``fast_rate`` against the requested ``dtype``, ``slow_rate`` against the slow
+      storage dtype (half precision only with ``slow_dtype=None`` or a half-precision one). The warning only marks
       the extreme case: in half precision an increment is rounded away whenever
       ``|rate · (target − s)| < ulp(s) / 2``, so an EMA stalls at a biased value once it is within
       ``ulp(s) / (2 · rate)`` of its target, at any rate (e.g. bf16, ``slow_rate=2**-7``, s=1, target
       0.8 never moves); use the default ``slow_dtype``. The fast state is always stored in ``dtype``,
-      so it is subject to the same stall under the default ``slow_dtype`` (not warned about: fast
-      rates are large by design).
+      so it is subject to the same stall under the default ``slow_dtype``: request an fp32 state.
     """
 
     name = "fast_slow_memory"
@@ -186,29 +186,32 @@ class FastSlowMemory(RecurrentState):
         """
         slow = self.slow_storage_dtype(dtype)
         if not self._reinitialising:
-            self._warn_if_rounded_away(slow)
+            self._warn_if_rounded_away(dtype, slow)
         return {
             "fast": torch.zeros(batch_size, self.dim, device=device, dtype=dtype),
             "slow": torch.zeros(batch_size, self.dim, device=device, dtype=slow),
             "steps": torch.zeros(batch_size, dtype=torch.long, device=device),
         }
 
-    def _warn_if_rounded_away(self, slow_storage: torch.dtype) -> None:
-        if slow_storage not in (torch.bfloat16, torch.float16):
-            return
-        precision = torch.finfo(slow_storage).eps / 2  # unit roundoff: 2**-8 (bf16), 2**-11 (fp16)
+    def _warn_if_rounded_away(self, fast_storage: torch.dtype, slow_storage: torch.dtype) -> None:
+        # 修正：每個速率對照自己那份狀態的儲存 dtype（預設 slow_dtype 下 fast 一樣會停滯）。
         small = [
-            f"{name}={rate:g}"
-            for name, rate in (("slow_rate", self.slow_rate), ("fast_rate", self.fast_rate))
-            if 0.0 < rate < precision
+            f"{key}_rate={rate:g} is below the relative precision {torch.finfo(dtype).eps / 2:g} of {dtype}, "
+            f"which stores the {key} state"
+            for key, rate, dtype in (
+                ("slow", self.slow_rate, slow_storage),
+                ("fast", self.fast_rate, fast_storage),
+            )
+            # unit roundoff eps / 2: 2**-8 (bf16), 2**-11 (fp16)
+            if dtype in (torch.bfloat16, torch.float16) and 0.0 < rate < torch.finfo(dtype).eps / 2
         ]
         if small:
             warnings.warn(
-                f"FastSlowMemory stores its slow state in {slow_storage} and {', '.join(small)} is below "
-                f"that dtype's relative precision ({precision:g}): EMA increments rate * (target - state) "
+                f"FastSlowMemory: {'; '.join(small)}: EMA increments rate * (target - state) "
                 "are rounded away, so the state stalls at a biased value. In half precision an EMA stalls "
                 "whenever |rate * (target - state)| < ulp(state) / 2, at any rate, so a larger rate does "
-                "not fix this; use slow_dtype=torch.float32 (the default).",
+                "not fix this; use slow_dtype=torch.float32 (the default) for the slow state and init(..., "
+                "dtype=torch.float32) for the fast state.",
                 UserWarning,
                 stacklevel=3,
             )
@@ -226,6 +229,8 @@ class FastSlowMemory(RecurrentState):
         f, s, n = state["fast"], state["slow"], state["steps"]
         if inputs.shape != f.shape:
             raise ValueError(f"inputs must have shape {tuple(f.shape)}, got {tuple(inputs.shape)}")
+        if active is not None and active.shape != (f.shape[0],):  # 修正：長度 1 的遮罩會安靜地廣播
+            raise ValueError(f"active must have shape ({f.shape[0]},), got {tuple(active.shape)}")
         fast_compute = torch.promote_types(f.dtype, torch.float32)
         slow_out = torch.promote_types(s.dtype, self.slow_storage_dtype(f.dtype))  # >= f.dtype
         slow_compute = torch.promote_types(slow_out, torch.float32)  # >= fast_compute: casts only widen
@@ -370,14 +375,17 @@ class StateStore:
         self._checked_out = None
 
     def step(self, ids: Sequence[Hashable], inputs: torch.Tensor) -> torch.Tensor:
-        """gather → update → scatter; returns the readout after the update."""
+        """gather → update → scatter; returns the readout after the update.
+
+        If ``update`` or ``scatter`` raises, the batch is released: nothing is stored and the store stays usable.
+        """
         state = self.gather(ids)
         try:
             new = self.module.update(state, inputs)
+            self.scatter(ids, new)  # 修正：scatter 失敗也要釋放，否則 store 永久鎖死
         except Exception:
             self.release()
             raise
-        self.scatter(ids, new)
         return self.module.read(new)
 
     def forget(self, ids: Sequence[Hashable]) -> None:

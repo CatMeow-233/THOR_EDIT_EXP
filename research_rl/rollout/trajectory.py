@@ -5,7 +5,8 @@
   with per-batch statistics (mean reward, fraction of samples without learning signal, whether
   *any* sample carries one). A sample's signal is the trainer-supplied ``signal`` flag when given
   (the RL trainers derive it from the rewards, robust to float32 round-off in the advantages,
-  see :mod:`research_rl.trainers.rl_common`), otherwise "advantage exactly non-zero".
+  see :mod:`research_rl.trainers.rl_common`), otherwise "some token that enters the loss has a
+  non-zero advantage".
 * :class:`TrajectoryBuffer` – a bounded FIFO of recent :class:`RolloutBatch` objects plus running
   counters. Only the counters are checkpointed (``state_dict`` holds plain ints so it survives
   ``torch.load(weights_only=True)``); the stored tensors are a diagnostic window and are *not*
@@ -141,13 +142,13 @@ class RolloutBatch:
         return int(self.prompt_ids.shape[0])
 
     def _per_sample_zero_adv(self) -> torch.Tensor:
-        """Per sample: no learning signal (``~signal`` if given, else every advantage exactly 0)."""
+        """Per sample: no learning signal (``~signal`` if given, else no loss token with advantage != 0)."""
         if self.signal is not None:
             return ~self.signal
         adv = self.advantages
-        if adv.dim() > 1:  # token-level advantages: a sample is "zero" only if every token is
-            return (adv == 0).flatten(1).all(dim=1)
-        return adv == 0
+        adv = adv.unsqueeze(1) if adv.dim() == 1 else adv.flatten(1)
+        # 修正：padding 位置與沒有任何 loss token 的樣本不會產生梯度，不算有訊號。
+        return ~((adv != 0) & self.completion_mask.bool()).any(dim=1)
 
     @property
     def mean_reward(self) -> float:
@@ -184,6 +185,7 @@ class RolloutBatch:
         """Unbatch into :class:`Trajectory` objects (prompt left-padding removed via ``prompt_mask``)."""
         out = []
         adv = self.advantages
+        token_level = adv.shape == self.completion_mask.shape  # 修正：C=1 也要看遮罩，不可用 numel()==1 判斷
         for i in range(len(self)):
             a = adv[i]
             out.append(
@@ -192,7 +194,7 @@ class RolloutBatch:
                     completion_ids=self.completion_ids[i].tolist(),
                     completion_mask=self.completion_mask[i].tolist(),
                     reward=float(self.rewards[i]),
-                    advantage=float(a) if a.numel() == 1 else _masked_mean(a, self.completion_mask[i]),
+                    advantage=_masked_mean(a, self.completion_mask[i]) if token_level else float(a),
                     policy_version=self.policy_version,
                     expert=None if self.expert_ids is None else self.expert_ids[i],
                 )

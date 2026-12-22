@@ -14,7 +14,8 @@
   (ties → earliest depth), recording the cost of *all* depths that were computed.
 
 Reference controllers: :class:`FixedDepth`, :class:`ThresholdHalting`. Learned halting policies
-(e.g. ACT/PonderNet-style heads) are NOT provided; they plug in by subclassing the contract.
+(e.g. ACT/PonderNet-style heads) are NOT provided; they plug in by subclassing the contract, turning
+their halting probability into a bool themselves (:func:`run_looped` refuses other dtypes).
 """
 
 from __future__ import annotations
@@ -140,9 +141,16 @@ class ComputeLedger:
         sample_ids: Sequence[Hashable] | None = None,
         kind: str = "looped",
     ) -> LedgerEntry:
+        """Append one call. ``cost_per_iteration``: one number (or 0-dim tensor) for all samples, or one each.
+
+        Without ``sample_ids`` row i gets the id ``"call<k>/<i>"`` (k = index of the entry), which no other
+        call shares: rows of different batches are different samples.
+        """
         d = [int(x) for x in (depths.tolist() if isinstance(depths, torch.Tensor) else depths)]
         if any(x < 0 for x in d):
             raise ValueError("depths must be non-negative")
+        if isinstance(cost_per_iteration, torch.Tensor) and cost_per_iteration.dim() == 0:
+            cost_per_iteration = float(cost_per_iteration)  # 修正：純量 tensor 比照 float 廣播
         if isinstance(cost_per_iteration, torch.Tensor):
             cpi = [float(x) for x in cost_per_iteration.reshape(-1).tolist()]
         elif isinstance(cost_per_iteration, int | float):
@@ -151,7 +159,12 @@ class ComputeLedger:
             cpi = [float(x) for x in cost_per_iteration]
         if len(cpi) != len(d):
             raise ValueError(f"{len(cpi)} per-iteration costs for {len(d)} samples")
-        ids = [str(s) for s in sample_ids] if sample_ids is not None else [str(i) for i in range(len(d))]
+        # 修正：沒給 id 時不可用批次內位置當 id，否則 per_sample() 會把不同批次的樣本併在一起。
+        ids = (
+            [str(s) for s in sample_ids]
+            if sample_ids is not None
+            else [f"call{len(self.entries)}/{i}" for i in range(len(d))]
+        )
         if len(ids) != len(d):
             raise ValueError(f"{len(ids)} sample ids for {len(d)} samples")
         entry = LedgerEntry(
@@ -176,7 +189,10 @@ class ComputeLedger:
         return self.total_iterations() / n if n else 0.0
 
     def per_sample(self) -> dict[str, dict[str, float]]:
-        """``{sample_id: {"iterations": Σ depth, "cost": Σ cost, "calls": #calls}}`` over all calls."""
+        """``{sample_id: {"iterations": Σ depth, "cost": Σ cost, "calls": #calls}}`` over all calls.
+
+        Calls are only summed per sample when they were recorded with the same explicit ``sample_ids``.
+        """
         out: dict[str, dict[str, float]] = {}
         for e in self.entries:
             for sid, d, c in zip(e.sample_ids, e.depths, e.costs):
@@ -232,7 +248,10 @@ def run_looped(
             raise ValueError(f"block must preserve the shape {tuple(prev.shape)}, got {tuple(cur.shape)}")
         h = h.index_copy(0, idx, cur)
         depths[idx] += 1
-        stop = controller.halt(t, prev, cur).to(device=h0.device, dtype=torch.bool)
+        stop = controller.halt(t, prev, cur)
+        if stop.dtype != torch.bool:  # 修正：機率 0.01 轉成 bool 會變 True，讓所有列在深度 1 停止
+            raise TypeError(f"controller.halt must return a bool tensor (True = stop), got {stop.dtype}")
+        stop = stop.to(h0.device)
         if stop.shape != (idx.numel(),):
             raise ValueError(f"controller returned shape {tuple(stop.shape)} for {idx.numel()} active rows")
         by_controller[idx[stop]] = True
