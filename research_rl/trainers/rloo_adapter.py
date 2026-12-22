@@ -21,7 +21,7 @@ Semantics of the installed TRL (1.18), checked numerically in ``tests/research_r
   ``mask_truncated_completions`` zeroes rows whose last token is neither EOS nor pad. RLOO has no
   ``rollout_func`` in this TRL version.
 
-ResearchRL additions (policy-version stamps, trajectory log, advantage shaping, zero-advantage
+ResearchRL additions (policy-version stamps, trajectory log, reward transforms, advantage shaping, zero-advantage
 skipping, per-row expert routing with ``expert_manager=``) are described in :mod:`research_rl.trainers.rl_common`. Shaped advantages must be
 ``(B,)`` (the loss is per sequence). ``skip_zero_advantage_steps=True`` is compatible with
 ``beta != 0``: the KL penalty is folded into the reward and hence into the advantage, so a window
@@ -46,12 +46,15 @@ class ResearchRLOOTrainer(RLRolloutMixin, ResearchTrainerMixin, RLOOTrainer):  #
 
     beta: float
     reward_clip_range: tuple[float, float] | None
+    _rr_algorithm: ClassVar[str] = "rloo"
     _rr_logp_capture: list[torch.Tensor] | None = None
+    _rr_shaped_rewards: torch.Tensor | None = None  # clipped, KL-penalised rewards of this generation
 
     def _rr_begin_generation(self) -> None:
         # With beta != 0 TRL computes the policy's and the reference's per-token logps (in this
         # order) inside _generate_and_score_completions; capture them to rebuild the KL-shaped reward.
         self._rr_logp_capture = [] if self.beta != 0.0 else None
+        self._rr_shaped_rewards = None
 
     def _get_per_token_logps_and_entropies(self, *args: Any, **kwargs: Any) -> Any:
         out = super()._get_per_token_logps_and_entropies(*args, **kwargs)
@@ -83,7 +86,12 @@ class ResearchRLOOTrainer(RLRolloutMixin, ResearchTrainerMixin, RLOOTrainer):  #
             kl = ((old - ref) * completion_mask).sum(-1)
             kl = self.accelerator.gather(kl)
             rewards = rewards - self.beta * kl
+        self._rr_shaped_rewards = rewards
         return group_deviation_signal(rewards, self._rr_num_generations(mode))
+
+    def _rr_advantage_rewards(self, mode: str) -> torch.Tensor | None:
+        """TRL's ``rewards`` right before the leave-one-out baseline (weighted, clipped, minus KL)."""
+        return self._rr_shaped_rewards
 
 
 @TRAINERS.register("rloo")
@@ -91,6 +99,7 @@ class RLOOAdapter(RLTrainerAdapter):
     """``TRAINERS.build("rloo")``: maps an ``ExperimentConfig`` onto :class:`ResearchRLOOTrainer`.
 
     Pass ``reward_funcs=...`` (and optionally ``peft_config``, ``trajectory_capacity``,
+    ``reward_transforms``, ``advantage_shapers``,
     ``expert_manager``, ``expert_column``) to ``build``. ``trainer.args`` go verbatim to ``trl.RLOOConfig``.
     """
 

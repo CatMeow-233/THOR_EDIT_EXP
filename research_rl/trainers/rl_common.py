@@ -5,9 +5,10 @@ into a TRL trainer class (``GRPOTrainer`` / ``RLOOTrainer``)::
 
     class ResearchGRPOTrainer(RLRolloutMixin, ResearchTrainerMixin, GRPOTrainer): ...
 
-With its defaults (no ``advantage_shapers``, no ``expert_manager``,
+With its defaults (no ``reward_transforms``, no ``advantage_shapers``, no ``expert_manager``,
 ``skip_zero_advantage_steps=False``) it changes nothing in how TRL generates, scores or optimises:
-it only records. Shapers rewrite the advantages TRL's loss uses, an ``expert_manager`` reroutes
+it only records. Reward transforms rewrite the per-function rewards before TRL aggregates them,
+shapers rewrite the advantages TRL's loss uses, an ``expert_manager`` reroutes
 every policy forward (generation, old log-probs, loss and backward) through per-row experts, and
 step skipping turns optimizer steps into no-ops and refuses some TRL configurations (all below).
 It adds:
@@ -34,7 +35,14 @@ It adds:
   group's mean, recomputed in float64, where a constant group's mean is exact. If the rule cannot
   be evaluated, the flag falls back to "advantage exactly non-zero". The flags feed the
   ``rollout/*`` statistics and the step skipping below. The reward rule is only valid for TRL's
-  own advantages; it is not used once advantages were shaped (next item).
+  own advantages; it is not used once advantages were shaped (see "Advantage shaping").
+* **Reward transforms** (``reward_transforms=[...]`` constructor keyword, forwarded from the
+  adapter's ``algo_kwargs``). Each :class:`RewardTransform` maps the gathered ``(B_global, K)``
+  matrix of per-function rewards to a matrix of the same shape, in order, inside
+  ``_calculate_rewards`` (train and eval batches). TRL's normalisation, the signal flags, the step
+  skipping, :class:`ShaperContext`, the trajectory log and TRL's ``rewards/<name>/mean`` metrics
+  therefore all see the transformed rewards; a transform that wants the raw values on record logs
+  them itself (``ctx.log_metric``). Shape, dtype, device and the absence of new infinities are checked.
 * **Advantage shaping** (``advantage_shapers=[...]`` constructor keyword, forwarded from the
   adapter's ``algo_kwargs``; registry names of :data:`~research_rl.core.registry.ADVANTAGE_SHAPERS`
   are accepted). Each :class:`AdvantageShaper` maps the generation batch TRL returned to
@@ -44,10 +52,18 @@ It adds:
   (shape, dtype, device and finiteness are checked; see :meth:`RLRolloutMixin._rr_check_advantages`).
   With an ``expert_manager`` they run under the batch's per-row routing and ``output`` already
   carries :data:`EXPERT_KEY`, so a shaper's policy forwards see each row through its own expert.
-  Signal with shapers: the last shaper's ``signal`` (AND completion mask non-empty) if it returns
-  one, else "final advantage exactly non-zero" — conservative, a sample with any non-zero
-  advantage is never treated as signal-free. A shaper that keeps TRL's zeros (e.g. a positive
-  rescaling) can return :attr:`RLRolloutMixin.trl_advantage_signal`, today's reward-based flags.
+  While they run, :attr:`RLRolloutMixin.shaper_context` (:class:`ShaperContext`) gives them the exact
+  rewards that entered TRL's advantage, the group size, the loss normaliser class, ...
+  Signal with shapers: after every shaper the *running* signal becomes the shaper's ``signal`` (AND
+  completion mask non-empty) if it returns one, else "advantage exactly non-zero" — conservative, a
+  sample with any non-zero advantage is never treated as signal-free. The value after the last
+  shaper counts. :attr:`RLRolloutMixin.trl_advantage_signal` is that running signal: the first
+  shaper sees the reward-based flags of TRL's own advantages, a later one the flags of the
+  advantages it receives. So a shaper that keeps zeros (e.g. a positive rescaling) can return it
+  wherever it stands in the chain (before, a modifier behind a baseline returned TRL's *original*
+  flags and the baseline's updates were skipped).
+  A shaper whose ``role`` is ``"baseline"`` replaces the advantages instead of modifying them; at most one is
+  allowed and it must come first (it would discard the work of the shapers before it).
   TRL's own completions table (``log_completions``, ``_logs["advantages"]``) is filled inside TRL's
   ``_generate_and_score_completions`` and so still records TRL's *unshaped* advantages; the shaped
   values are in :attr:`RLRolloutMixin.trajectory_buffer` and the ``rollout/*`` metrics.
@@ -95,14 +111,42 @@ It adds:
   fresh batch at once. The resumed run therefore matches the uninterrupted one only if the
   checkpoint lies on a generation boundary, i.e.
   ``(global_step × gradient_accumulation_steps) % (steps_per_generation × num_iterations) == 0``
-  (:func:`resume_is_generation_aligned`). For example, with ``gradient_accumulation_steps=1``,
+  (:func:`resume_is_generation_aligned`), with ``global_step`` counted from the start of the epoch (the
+  last window of an epoch may hold fewer micro-batches). Within the first epoch only: TRL's
+  ``RepeatSampler`` draws every epoch's order from one generator that is not checkpointed, so a run
+  resumed in a later epoch replays the *first* epoch's order from there on, without a warning. For
+  example, with ``gradient_accumulation_steps=1``,
   ``save_steps`` must be a multiple of ``steps_per_generation × num_iterations``. Otherwise a
   ``UserWarning`` is emitted at the start of the resumed training. ResearchRL's own state
   (policy version, counters, HookedOptimizer) is restored either way, and so is the state of every
   advantage shaper that implements ``state_dict``/``load_state_dict``
   (:class:`~research_rl.core.checkpoint.StatefulComponent`; registered as research component
-  ``f"advantage_shaper/{index}/{name}"``). A shaper without these methods restarts from its
-  constructor state on resume.
+  ``f"advantage_shaper/{index}/{name}"``; reward transforms: ``f"reward_transform/{index}/{name}"``).
+  One without these methods restarts from its constructor state on resume.
+* **Stateful shapers / transforms and misaligned resumes.** Such an object updates its state when a
+  batch is *generated*. A checkpoint inside a generation block (off a generation boundary) loses the
+  buffered batch, and the resumed run draws the same prompts again and regenerates: restoring the
+  *current* state would count that batch twice (an EMA over 4 prompts at 2 steps per generation, saved after
+  step 1, records 6 prompt observations instead of 4). Rule: the state is copied before every
+  training generation, and a checkpoint restores the copy if the resumed run will draw the batch's
+  prompts again (component :data:`GENERATION_ROLLBACK_COMPONENT`). That is decided from the position in
+  the data loader, not from TRL's micro-batch counter: the counter restarts at 0 on a resume, so after a
+  misaligned resume TRL's blocks are shifted against the loader's, and a second resume would drop
+  a batch that is never drawn again. Every prompt batch of the loader is then counted exactly once,
+  however often the run is resumed (``ignore_data_skip=True`` excepted: it restarts the epoch; which
+  prompts a later epoch's batches hold depends on the replayed order above). The
+  regenerated completions still differ, so the resumed run is not
+  bit-identical (the warning above stands). This rule covers updates in *train* batches only: update
+  state only if ``mode == "train"``, and from gathered (rank-independent) values, because rank 0's
+  state is the one that is saved. Other registered components are not rolled back. A checkpoint
+  written by a ResearchRL version without this component resumes only with
+  ``train(..., allow_incomplete_checkpoint=True)`` when a stateful shaper is registered (that flag also
+  relaxes the other completeness checks), and counts correctly only from a generation boundary.
+* **The pipeline is not part of the config.** Pass the same transforms and shapers again when resuming.
+  Their names are saved with every checkpoint of a :meth:`RLTrainerAdapter.build` run; a resume with
+  other names warns, and both lists go to the record's ``resume_history`` entry
+  (``advantage_pipeline_change``; ``record["advantage_pipeline"]`` holds the last call's). Only names are
+  compared, so a changed parameter that is not part of an object's name goes unnoticed.
 * :func:`eos_truncating_rollout`, an *opt-in* wrapper for GRPO ``rollout_func``. TRL takes
   rollout token lists verbatim: the completion mask is 1 on every returned token, including
   tokens after an EOS. It treats a row whose last token is EOS **or pad** as terminated (see the
@@ -170,15 +214,18 @@ from __future__ import annotations
 
 import abc
 import contextlib
+import copy
+import math
 import warnings
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import torch
 from transformers import TrainerCallback
+from transformers.trainer_utils import has_length
 
-from research_rl.core.checkpoint import StatefulComponent
+from research_rl.core.checkpoint import StatefulComponent, load_research_state
 from research_rl.core.config import ExperimentConfig
 from research_rl.core.experiment import ExperimentRecorder
 from research_rl.core.registry import ADVANTAGE_SHAPERS
@@ -193,6 +240,12 @@ ROLLOUT_COMPONENT = "rl_rollouts"
 EXPERT_COMPONENT = "expert_manager"
 # research_components key prefix of stateful advantage shapers: f"{prefix}/{index}/{name}".
 ADVANTAGE_SHAPER_COMPONENT = "advantage_shaper"
+# ... and of stateful reward transforms.
+REWARD_TRANSFORM_COMPONENT = "reward_transform"
+# research_components key of the pre-generation state of both (see "misaligned resumes" above).
+GENERATION_ROLLBACK_COMPONENT = "generation_rollback"
+# Key of the active transform / shaper names in record.json and in a checkpoint's ``algorithm_state``.
+PIPELINE_KEY = "advantage_pipeline"
 # Per-sample bool (B,) stamped on generation batches: does the sample carry a learning signal?
 SIGNAL_KEY = "rr_signal"
 # Detached copy of the advantages SIGNAL_KEY was computed from, (B,) or (B, T): detects later edits.
@@ -211,7 +264,114 @@ PER_TOKEN_ROLLOUT_KEYS = ("logprobs", "logprob_token_ids", "env_mask")
 RolloutFunc = Callable[[list[Any], Any], dict[str, Any]]
 
 
+# ---------------------------------------------------------------------------------- reward transforms
+def _drop_metric(name: str, value: float) -> None:
+    """Default ``RewardContext.log_metric``: metrics go nowhere outside a trainer."""
+
+
+@dataclass(frozen=True, eq=False)
+class RewardContext:
+    """What a :class:`RewardTransform` may know about the batch.
+
+    * ``mode``: ``"train"`` or ``"eval"``; ``num_generations``: group size in that mode (rows
+      ``[g * num_generations, (g + 1) * num_generations)`` of the matrix are prompt group ``g``).
+    * ``reward_names`` / ``reward_weights``: one entry per column (TRL's ``reward_func_names``, a copy
+      of its ``reward_weights`` as a ``(K,)`` tensor on the matrix's device).
+    * ``aggregation``: GRPO's ``multi_objective_aggregation``; ``None`` for RLOO (weighted sum).
+    * ``algorithm``: ``"grpo"`` or ``"rloo"``.
+    * ``log_metric(name, value)``: adds a scalar to the trainer's metrics of this mode.
+    """
+
+    mode: str
+    num_generations: int
+    reward_names: tuple[str, ...]
+    reward_weights: torch.Tensor
+    aggregation: str | None
+    algorithm: str
+    log_metric: Callable[[str, float], None] = _drop_metric
+
+
+class RewardTransform(abc.ABC):
+    """Rewrites the per-function rewards before TRL weights, normalises and centres them.
+
+    ``rewards_per_func`` is a private copy of the gathered ``(B_global, K)`` float matrix (NaN = the
+    function returned ``None``; a row of NaNs is unscorable and gets advantage 0). Return a tensor of
+    the same shape, dtype and device. Every rank calls the transform with the same matrix and must
+    return the same result. A transform with ``state_dict()``/``load_state_dict(state)`` is
+    checkpointed like an :class:`AdvantageShaper` (same rules, see the module docstring).
+    """
+
+    name: str = "reward_transform"
+
+    @abc.abstractmethod
+    def __call__(self, rewards_per_func: torch.Tensor, ctx: RewardContext) -> torch.Tensor:
+        """Return the transformed rewards."""
+
+
 # ---------------------------------------------------------------------------------- advantage shaping
+LossReduction = Literal["constant", "batch_tokens", "per_sequence"]
+# Read from TRL 1.18: GRPOTrainer._compute_loss (the ``loss = ...`` branches) and RLOOTrainer._compute_loss.
+_GRPO_LOSS_REDUCTION: dict[str, LossReduction] = {
+    "dr_grpo": "constant",  # sum over tokens / (B * max_completion_length)
+    "luspo": "constant",  # sum over tokens, mean over sequences
+    "bnpo": "batch_tokens",  # sum over tokens / loss tokens of the micro-batch
+    "dapo": "batch_tokens",  # sum over tokens / loss tokens of the generation batch (rescaled)
+    "cispo": "batch_tokens",
+    "vespo": "batch_tokens",
+    "grpo": "per_sequence",  # mean over sequences of the token mean of each sequence
+    "sapo": "per_sequence",
+}
+
+
+def classify_loss_reduction(algorithm: str, loss_type: str | None = None) -> LossReduction:
+    """By what does TRL 1.18 divide ``Σ_i A_i Σ_t m_it ∇logp_it``?
+
+    * ``"constant"``: by a number that does not depend on the sampled completions (GRPO ``dr_grpo``
+      and ``luspo``; RLOO, whose loss is the batch mean of ``-ρ_i A_i`` with the *summed* log-prob
+      ratio ``ρ_i``). Only here is "unbiased advantage" the same as "unbiased gradient".
+    * ``"batch_tokens"``: by the number of loss tokens of the batch, a random variable shared by all
+      rows (``dapo``, the default, ``cispo``, ``vespo``, ``bnpo``).
+    * ``"per_sequence"``: every row by its own length (``grpo``, ``sapo``).
+
+    This describes the normaliser only. Clipping, detached importance weights (vespo, cispo), sapo's soft
+    gate, ``top_entropy_quantile`` and off-policy masks reweight tokens on top of it when they are active.
+    """
+    if algorithm == "rloo":
+        return "constant"
+    if algorithm == "grpo" and loss_type in _GRPO_LOSS_REDUCTION:
+        return _GRPO_LOSS_REDUCTION[loss_type]
+    raise ValueError(f"unknown loss normaliser of algorithm={algorithm!r}, loss_type={loss_type!r}")
+
+
+@dataclass(frozen=True, eq=False)
+class ShaperContext:
+    """Read-only facts about the batch being shaped (``trainer.shaper_context`` while shapers run).
+
+    * ``mode``, ``num_generations``: as in :class:`RewardContext`.
+    * ``rewards``: gathered ``(B_global,)`` scalar per sample *exactly* as it entered TRL's advantage
+      (NaN = unscorable), i.e. after :class:`RewardTransform`. GRPO ``sum_then_normalize``: the
+      weighted sum. RLOO: the weighted sum after ``reward_clip_range`` and minus ``beta * KL``. GRPO
+      ``normalize_then_sum``: the weighted sum of TRL's per-function group z-scores, which is not a
+      reward level (its group mean is 0): a baseline that needs reward levels must refuse this
+      ``aggregation`` or use ``rewards_per_func``.
+    * ``rewards_per_func``: gathered ``(B_global, K)`` matrix after the reward transforms.
+    * ``local_slice``: rows of the two gathered tensors that belong to this process's ``output``.
+    * ``loss_reduction``: :func:`classify_loss_reduction` of the trainer's loss.
+    * ``algorithm``, ``aggregation``, ``scale_rewards``: ``"grpo"``/``"rloo"`` and GRPO's settings (``None``
+      for RLOO; its counterpart is ``trainer.normalize_advantages``).
+    """
+
+    mode: str
+    num_generations: int
+    rewards: torch.Tensor
+    rewards_per_func: torch.Tensor
+    local_slice: slice
+    loss_reduction: LossReduction
+    algorithm: str
+    aggregation: str | None
+    scale_rewards: str | None
+
+
 @dataclass(frozen=True)
 class ShapedAdvantages:
     """Result of an :class:`AdvantageShaper`.
@@ -220,8 +380,9 @@ class ShapedAdvantages:
       ``T = completion_ids.shape[1]`` (GRPO only: its loss unsqueezes ``(B,)`` and uses ``(B, T)``
       per token; RLOO's loss is per sequence). Same dtype and device as TRL's advantages, finite.
       A tensor that requires grad is detached.
-    * ``signal``: optional local ``(B,)`` bool, "does this sample carry a learning signal?". Only
-      the last shaper's ``signal`` is used; ``None`` means "advantage exactly non-zero".
+    * ``signal``: optional local ``(B,)`` bool, "does this sample carry a learning signal?" (of
+      these advantages); ``None`` means "advantage exactly non-zero". It becomes the running
+      signal the next shaper sees; the one after the last shaper is used.
     """
 
     advantages: torch.Tensor
@@ -239,18 +400,24 @@ class AdvantageShaper(abc.ABC):
     and the shaper runs under the batch's per-row routing, so policy forwards on the whole batch
     (e.g. ``trainer._get_per_token_logps_and_entropies``) route every row through its expert;
     ``trainer.expert_routing(output)`` selects the same routing explicitly. ``trainer`` is the research trainer:
-    ``trainer.model.training`` tells train from eval batches, :attr:`RLRolloutMixin.trl_advantage_signal`
-    holds the reward-based flags of TRL's own advantages. Register reusable shapers in
+    :attr:`RLRolloutMixin.shaper_context` holds the batch's rewards and settings (:class:`ShaperContext`),
+    :attr:`RLRolloutMixin.trl_advantage_signal` the signal flags of the advantages in ``output`` (for the
+    first shaper: the reward-based flags of TRL's own advantages). Register reusable shapers in
     :data:`~research_rl.core.registry.ADVANTAGE_SHAPERS` to refer to them by name.
 
     State across a resume: a shaper with ``state_dict()``/``load_state_dict(state)`` (the
     :class:`~research_rl.core.checkpoint.StatefulComponent` protocol) is checkpointed with the
     research components and restored on ``train(resume_from_checkpoint=...)``; the state must be
     loadable with ``torch.load(weights_only=True)`` (tensors, numbers, strings, lists, dicts). Any
-    other shaper is not saved: it restarts from its constructor state.
+    other shaper is not saved: it restarts from its constructor state. Update the state only in train
+    mode; see "misaligned resumes" in the module docstring for what a mid-block checkpoint restores.
+
+    ``role``: ``"modifier"`` (default) transforms the advantages it receives; ``"baseline"`` computes
+    new advantages from the rewards and ignores the incoming ones.
     """
 
     name: str = "advantage_shaper"
+    role: ClassVar[Literal["modifier", "baseline"]] = "modifier"
 
     @abc.abstractmethod
     def __call__(self, output: Mapping[str, Any], trainer: Any) -> ShapedAdvantages:
@@ -359,12 +526,54 @@ def resume_is_generation_aligned(
 
     TRL counts micro-batches and generates when the count is a multiple of
     ``steps_per_generation * num_iterations``. After ``global_step`` optimizer steps the count is
-    ``global_step * gradient_accumulation_steps``. Only a resume from such a step reproduces the
+    ``global_step * gradient_accumulation_steps`` (count ``global_step`` from the start of the epoch if
+    ``gradient_accumulation_steps`` does not divide the epoch's micro-batches). Only a resume from such a step reproduces the
     uninterrupted run (see the module docstring).
     """
     return (int(global_step) * int(gradient_accumulation_steps)) % (
         int(steps_per_generation) * int(num_iterations)
     ) == 0
+
+
+def _step_in_epoch(global_step: int, gradient_accumulation_steps: int, dataloader: Any) -> tuple[int, int]:
+    """``(epoch, optimizer steps done in it)``, as HF's Trainer splits ``global_step`` on resume."""
+    length = len(dataloader) if dataloader is not None and has_length(dataloader) else 0
+    per_epoch = math.ceil(length / gradient_accumulation_steps)  # the last window may be shorter
+    return divmod(global_step, per_epoch) if per_epoch else (0, global_step)
+
+
+class _GenerationRollback:
+    """State of stateful shapers / transforms before the last generated batch.
+
+    ``next_batch()`` names the data-loader batch a run resumed at this point would draw. Loaded after
+    ``components`` (registration order): if the last generation used that same batch, the
+    resumed run repeats it, so the components go back to their state before it.
+    """
+
+    def __init__(
+        self, components: Mapping[str, StatefulComponent], next_batch: Callable[[], tuple[int, int]]
+    ) -> None:
+        self._components = dict(components)
+        self._next_batch = next_batch
+        self.forget()
+
+    def forget(self) -> None:
+        self._before: dict[str, Any] | None = None
+        self._generated: tuple[int, int] | None = None
+
+    def begin_generation(self) -> None:
+        self._before = {k: copy.deepcopy(dict(c.state_dict())) for k, c in self._components.items()}
+        self._generated = self._next_batch()
+
+    def state_dict(self) -> dict[str, Any]:
+        repeated = self._before is not None and self._generated == self._next_batch()
+        return {"before": self._before if repeated else None}
+
+    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+        self.forget()
+        for key, before in (state["before"] or {}).items():
+            if key in self._components:
+                self._components[key].load_state_dict(before)
 
 
 # ---------------------------------------------------------------------------------- trainer mixin
@@ -382,11 +591,16 @@ class _WindowCallback(TrainerCallback):
         check = getattr(self._trainer, "_rr_check_every_step_rules", None)
         if check is not None:
             check()
+        rollback = getattr(self._trainer, "_rr_rollback", None)
+        if rollback is not None:  # a batch generated by an earlier train() call says nothing about this one
+            rollback.forget()
         step = int(state.global_step or 0)
         spg = int(getattr(args, "steps_per_generation", None) or args.gradient_accumulation_steps)
         num_iterations = int(getattr(self._trainer, "num_iterations", 1) or 1)
+        # 修正：epoch 最後一個累積窗可能較短，要用 epoch 內的步數判斷，否則會漏報或誤報。
+        _, in_epoch = _step_in_epoch(step, args.gradient_accumulation_steps, kwargs.get("train_dataloader"))
         if step > 0 and not resume_is_generation_aligned(
-            step, args.gradient_accumulation_steps, spg, num_iterations
+            in_epoch, args.gradient_accumulation_steps, spg, num_iterations
         ):
             warnings.warn(
                 f"resuming at global_step {step}, which is not a generation boundary "
@@ -408,7 +622,8 @@ class RLRolloutMixin:
 
     Extra constructor keywords: ``skip_zero_advantage_steps`` (requires the hooked optimizer and
     no advantage-independent loss term, see the module docstring), ``trajectory_capacity`` (max
-    generation batches kept in :attr:`trajectory_buffer`), ``advantage_shapers`` (a sequence of
+    generation batches kept in :attr:`trajectory_buffer`), ``reward_transforms`` (a sequence of
+    :class:`RewardTransform` objects, applied in order), ``advantage_shapers`` (a sequence of
     :class:`AdvantageShaper` objects or :data:`~research_rl.core.registry.ADVANTAGE_SHAPERS` names,
     applied in order), ``expert_manager`` (an attached
     :class:`~research_rl.models.expert_manager.ExpertManager` of the model passed as ``model``,
@@ -420,6 +635,8 @@ class RLRolloutMixin:
 
     # Accepted ``advantages.ndim`` of the trainer's loss (RLOO: per-sequence only; GRPO adds (B, T)).
     _rr_advantage_ndims: ClassVar[tuple[int, ...]] = (1,)
+    # "grpo" / "rloo" (RewardContext.algorithm, classify_loss_reduction); set by the trainer classes.
+    _rr_algorithm: ClassVar[str] = ""
 
     # Attributes provided by ResearchTrainerMixin / the TRL trainer (declared for type checkers).
     _rr_hooked: bool
@@ -428,7 +645,9 @@ class RLRolloutMixin:
     accelerator: Any
     model: Any
     state: Any
+    args: Any
     reward_weights: torch.Tensor
+    reward_func_names: list[str]
     num_generations: int
     num_generations_eval: int
 
@@ -437,6 +656,7 @@ class RLRolloutMixin:
         *args: Any,
         skip_zero_advantage_steps: bool = False,
         trajectory_capacity: int = 16,
+        reward_transforms: Sequence[RewardTransform] = (),
         advantage_shapers: Sequence[AdvantageShaper | str] = (),
         expert_manager: ExpertManager | None = None,
         expert_column: str = "expert",
@@ -444,10 +664,15 @@ class RLRolloutMixin:
     ) -> None:
         self.skip_zero_advantage_steps = bool(skip_zero_advantage_steps)
         self.trajectory_buffer = TrajectoryBuffer(trajectory_capacity)
+        self.reward_transforms: list[RewardTransform] = self._rr_resolve_transforms(reward_transforms)
         self.advantage_shapers: list[AdvantageShaper] = self._rr_resolve_shapers(advantage_shapers)
-        #: Reward-based signal flags of TRL's *own* advantages for the batch being shaped (local (B,)
-        #: bool, set only while the shapers run). A shaper that keeps TRL's zeros may return it.
+        #: Running signal flags of the advantages a shaper receives (local (B,) bool, set only while the
+        #: shapers run): TRL's reward-based flags for the first shaper, then the previous shaper's.
+        #: A shaper that keeps zeros may return it.
         self.trl_advantage_signal: torch.Tensor | None = None
+        #: Rewards and settings of the batch being shaped. Set only while the shapers run; ``None`` also
+        #: if the final rewards cannot be rebuilt (a subclass bypassing this mixin's hooks).
+        self.shaper_context: ShaperContext | None = None
         self._rr_window_signal = False
         self._rr_window_microbatches = 0
         self._rr_rewards_per_func: torch.Tensor | None = None
@@ -480,10 +705,20 @@ class RLRolloutMixin:
             c is expert_manager for c in self.research_components.values()
         ):
             self.research_components.setdefault(EXPERT_COMPONENT, expert_manager)
-        for index, shaper in enumerate(self.advantage_shapers):
-            if isinstance(shaper, StatefulComponent):  # its state travels with checkpoints
-                key = f"{ADVANTAGE_SHAPER_COMPONENT}/{index}/{self._rr_shaper_name(shaper)}"
-                self.research_components.setdefault(key, shaper)
+        stateful: dict[str, StatefulComponent] = {}  # their state travels with checkpoints
+        for prefix, objects in (
+            (REWARD_TRANSFORM_COMPONENT, self.reward_transforms),
+            (ADVANTAGE_SHAPER_COMPONENT, self.advantage_shapers),
+        ):
+            for index, obj in enumerate(objects):
+                if isinstance(obj, StatefulComponent):
+                    stateful[f"{prefix}/{index}/{self._rr_shaper_name(obj)}"] = obj
+        for key, component in stateful.items():
+            self.research_components.setdefault(key, component)
+        self._rr_rollback: _GenerationRollback | None = None
+        if stateful:  # registered last: load_components restores in registration order
+            self._rr_rollback = _GenerationRollback(stateful, self._rr_next_data_batch)
+            self.research_components[GENERATION_ROLLBACK_COMPONENT] = self._rr_rollback
         self.add_callback(_WindowCallback(self))  # type: ignore[attr-defined]
 
     # ------------------------------------------------------------------ experts: validation
@@ -650,7 +885,64 @@ class RLRolloutMixin:
                 "advantage_shapers must be a sequence of AdvantageShaper instances or ADVANTAGE_SHAPERS "
                 f"names, got {shapers!r}"
             )
-        return [cls._rr_resolve_shaper(s) for s in shapers]
+        resolved = [cls._rr_resolve_shaper(s) for s in shapers]
+        roles = [getattr(s, "role", "modifier") for s in resolved]
+        names = [cls._rr_shaper_name(s) for s in resolved]
+        if unknown := sorted(set(map(str, roles)) - {"modifier", "baseline"}):
+            raise ValueError(f"advantage shaper role must be 'modifier' or 'baseline', got {unknown}")
+        if "baseline" in roles[1:]:  # not first, or a second one
+            raise ValueError(
+                f"advantage shapers {list(zip(names, roles))}: at most one role='baseline' shaper is allowed "
+                "and it must come first, because it replaces the advantages computed before it"
+            )
+        return resolved
+
+    @staticmethod
+    def _rr_resolve_transforms(transforms: Any) -> list[RewardTransform]:
+        """``reward_transforms`` as a list (a single transform is a one-element sequence)."""
+        if isinstance(transforms, RewardTransform):
+            transforms = [transforms]
+        if isinstance(transforms, (str, type)) or not isinstance(transforms, Sequence):
+            raise TypeError(
+                f"reward_transforms must be a sequence of RewardTransform instances, got {transforms!r}"
+            )
+        for transform in transforms:
+            if not isinstance(transform, RewardTransform):
+                raise TypeError(f"reward transform {transform!r} is not a RewardTransform instance")
+        return list(transforms)
+
+    def _rr_next_data_batch(self) -> tuple[int, int]:
+        """``(epoch, k)``: the next micro-batch comes from the ``k``-th prompt batch of the data loader.
+
+        TRL's loader repeats every prompt batch ``steps_per_generation * num_iterations`` times. HF's resume
+        skips to this position; TRL's own counter ``_step`` restarts at 0 there and is not used.
+        """
+        ga = int(self.args.gradient_accumulation_steps)
+        loader = self.callback_handler.train_dataloader  # type: ignore[attr-defined]
+        epoch, steps = _step_in_epoch(int(self.state.global_step), ga, loader)
+        block = int(self.args.steps_per_generation) * int(getattr(self, "num_iterations", 1) or 1)
+        return epoch, (steps * ga + self._rr_window_microbatches) // block
+
+    def _rr_pipeline_names(self) -> dict[str, list[str]]:
+        return {
+            "reward_transforms": [self._rr_shaper_name(t) for t in self.reward_transforms],
+            "advantage_shapers": [self._rr_shaper_name(s) for s in self.advantage_shapers],
+        }
+
+    def _rr_prepare_resume(self, checkpoint: str, **kwargs: Any) -> None:
+        """Also compares the names of the transforms and shapers with the ones the checkpoint was written with."""
+        super()._rr_prepare_resume(checkpoint, **kwargs)  # type: ignore[misc]
+        saved = (load_research_state(checkpoint).get("algorithm_state") or {}).get(PIPELINE_KEY)
+        now = self._rr_pipeline_names()
+        if saved is None or saved == now:  # None: old checkpoint or a trainer not made by an adapter
+            return
+        self._rr_resume_info[f"{PIPELINE_KEY}_change"] = {"checkpoint": saved, "now": now}  # type: ignore[attr-defined]
+        warnings.warn(
+            f"the training objective changes at this resume: checkpoint {checkpoint} was written with "
+            f"{saved}, this run uses {now}. Pass the same reward_transforms / advantage_shapers to continue it.",
+            UserWarning,
+            stacklevel=4,
+        )
 
     @staticmethod
     def _rr_resolve_shaper(shaper: AdvantageShaper | str) -> AdvantageShaper:
@@ -724,6 +1016,58 @@ class RLRolloutMixin:
     def _rr_begin_generation(self) -> None:
         """Hook run before TRL's ``_generate_and_score_completions`` (for capturing intermediates)."""
 
+    def _rr_advantage_rewards(self, mode: str) -> torch.Tensor | None:
+        """Gathered scalar rewards exactly as they entered TRL's advantage (:class:`ShaperContext`).
+
+        Runs after :meth:`_rr_reward_signal`. ``None`` = not reconstructible. Overridden per trainer.
+        """
+        return None
+
+    def _rr_shaper_context(self, mode: str, n_local: int) -> ShaperContext | None:
+        rewards = self._rr_advantage_rewards(mode)
+        if rewards is None or self._rr_rewards_per_func is None:
+            return None
+        start = self.accelerator.process_index * n_local
+        return ShaperContext(
+            mode=mode,
+            num_generations=self._rr_num_generations(mode),
+            rewards=rewards,
+            rewards_per_func=self._rr_rewards_per_func,
+            local_slice=slice(start, start + n_local),
+            loss_reduction=classify_loss_reduction(self._rr_algorithm, getattr(self, "loss_type", None)),
+            algorithm=self._rr_algorithm,
+            aggregation=getattr(self, "multi_objective_aggregation", None),
+            scale_rewards=getattr(self, "scale_rewards", None),
+        )
+
+    def _rr_transform_rewards(self, rewards_per_func: torch.Tensor) -> torch.Tensor:
+        """Run the reward transforms in order on copies of the gathered matrix, validating each result."""
+        mode = "train" if self.model.training else "eval"
+        ctx = RewardContext(
+            mode=mode,
+            num_generations=self._rr_num_generations(mode),
+            reward_names=tuple(self.reward_func_names),
+            reward_weights=self.reward_weights.detach().to(rewards_per_func.device, copy=True),
+            aggregation=getattr(self, "multi_objective_aggregation", None),
+            algorithm=self._rr_algorithm,
+            log_metric=lambda name, value: self._rr_log(mode, name, value),
+        )
+        for transform in self.reward_transforms:
+            who = f"reward transform {self._rr_shaper_name(transform)!r}"
+            new = transform(rewards_per_func.clone(), ctx)
+            if not isinstance(new, torch.Tensor):
+                raise TypeError(f"{who} returned {type(new).__name__}, expected a torch.Tensor")
+            old = rewards_per_func
+            if new.shape != old.shape or new.dtype != old.dtype or new.device != old.device:
+                raise ValueError(
+                    f"{who} returned shape {tuple(new.shape)}, {new.dtype} on {new.device}; expected "
+                    f"{tuple(old.shape)}, {old.dtype} on {old.device} (as the gathered rewards)"
+                )
+            if bool((torch.isinf(new) & ~torch.isinf(old)).any()):
+                raise ValueError(f"{who} returned infinite rewards (use NaN for unscorable samples)")
+            rewards_per_func = new.detach()
+        return rewards_per_func
+
     def _rr_reward_signal(self, mode: str, completion_mask: torch.Tensor) -> torch.Tensor | None:
         """Gathered per-sample bool: is the advantage *mathematically* non-zero? ``None`` = unknown.
 
@@ -731,6 +1075,15 @@ class RLRolloutMixin:
         ``completion_mask`` is the local mask. ``None`` makes the flag fall back to ``advantages != 0``.
         """
         return None
+
+    @classmethod
+    def _rr_shaped_signal(
+        cls, advantages: torch.Tensor, declared: torch.Tensor | None, completion_mask: torch.Tensor
+    ) -> torch.Tensor:
+        """Running signal after a shaper: its declared flags AND a non-empty mask, else the exact test."""
+        if declared is None:
+            return cls._rr_exact_signal(advantages, completion_mask)
+        return declared & completion_mask.reshape(len(declared), -1).bool().any(dim=1).to(declared.device)
 
     @staticmethod
     def _rr_exact_signal(advantages: torch.Tensor, completion_mask: torch.Tensor) -> torch.Tensor:
@@ -792,7 +1145,10 @@ class RLRolloutMixin:
         return value.detach()
 
     def _rr_apply_shapers(self, output: dict[str, Any]) -> torch.Tensor | None:
-        """Run the shapers on ``output`` (in place); returns the last shaper's validated signal."""
+        """Run the shapers on ``output`` (in place); returns the last shaper's validated ``signal``.
+
+        :attr:`trl_advantage_signal` is updated after every shaper (the running signal).
+        """
         signal: torch.Tensor | None = None
         for shaper in self.advantage_shapers:
             who = f"advantage shaper {self._rr_shaper_name(shaper)!r}"
@@ -811,6 +1167,10 @@ class RLRolloutMixin:
                 ):
                     raise ValueError(f"{who} must return signal=None or a bool tensor of shape ({n},)")
                 signal = signal.detach().to(reference.device)
+            # 修正：後面的 shaper 必須看到目前優勢值的旗標，否則 baseline 之後的 modifier 會讓真實更新被跳過。
+            self.trl_advantage_signal = self._rr_shaped_signal(
+                output["advantages"], signal, output["completion_mask"]
+            )
         return signal
 
     # ------------------------------------------------------------------ TRL overrides
@@ -818,6 +1178,8 @@ class RLRolloutMixin:
         self, inputs: Any, prompts: Any, completions: Any, completion_ids_list: Any
     ) -> Any:
         rewards_per_func = super()._calculate_rewards(inputs, prompts, completions, completion_ids_list)  # type: ignore[misc]
+        if self.reward_transforms:
+            rewards_per_func = self._rr_transform_rewards(rewards_per_func.detach())
         self._rr_rewards_per_func = rewards_per_func.detach()
         return rewards_per_func
 
@@ -832,6 +1194,8 @@ class RLRolloutMixin:
                     "a rollout_func generates outside the trainer; per-row routing of a mixed-expert batch "
                     "cannot be applied to it (use one expert per generation batch)"
                 )
+        if self._rr_rollback is not None and self.model.training:
+            self._rr_rollback.begin_generation()
         self._rr_begin_generation()
         with self._rr_rows_scope(rows):
             output: dict[str, Any] = super()._generate_and_score_completions(inputs)  # type: ignore[misc]
@@ -847,16 +1211,15 @@ class RLRolloutMixin:
         if self.advantage_shapers:
             self.trl_advantage_signal = signal
             try:
+                self.shaper_context = self._rr_shaper_context(mode, output["advantages"].shape[0])
                 # Under the batch's routing: a shaper's policy forwards see each row through its expert.
                 with self._rr_rows_scope(rows):
-                    shaper_signal = self._rr_apply_shapers(output)
+                    self._rr_apply_shapers(output)
+                signal = self.trl_advantage_signal
             finally:
                 self.trl_advantage_signal = None
-            if shaper_signal is not None:
-                non_empty = completion_mask.reshape(len(shaper_signal), -1).bool().any(dim=1)
-                signal = shaper_signal & non_empty.to(shaper_signal.device)
-            else:
-                signal = self._rr_exact_signal(output["advantages"], completion_mask)
+                self.shaper_context = None
+            assert signal is not None
         advantages = output["advantages"]
         batch = RolloutBatch.from_tensors(
             prompt_ids=output["prompt_ids"],
@@ -1175,8 +1538,8 @@ class RLTrainerAdapter(TrainerAdapter):
 
     ``OptimSpec.skip_zero_advantage_steps`` is forwarded to the trainer. Extra ``algo_kwargs``
     (``reward_funcs``, ``rollout_func``, ``peft_config``, ``trajectory_capacity``,
-    ``advantage_shapers``, ...) go to the
-    trainer unchanged. ``bf16`` defaults to ``False``: TRL's configs enable bf16 autocast
+    ``reward_transforms``, ``advantage_shapers``, ...) go to the trainer unchanged; the names of the
+    active transforms and shapers are recorded under ``"advantage_pipeline"``. ``bf16`` defaults to ``False``: TRL's configs enable bf16 autocast
     whenever ``fp16`` is unset, also on CPU. Precision must be requested explicitly.
     """
 
@@ -1195,10 +1558,14 @@ class RLTrainerAdapter(TrainerAdapter):
     def build(self, exp: ExperimentConfig, **kwargs: Any) -> ResearchRun:
         run = super().build(exp, **kwargs)
         run.info["is_reinforcement_learning"] = True
+        callback = run.trainer._rr_callback()
+        if callback is not None:
+            callback.extra_state[PIPELINE_KEY] = run.trainer._rr_pipeline_names()
         if run.recorder is not None:
             record = RolloutRecordCallback(
                 run.recorder, run.trainer.trajectory_buffer, int(run.trainer.accelerator.num_processes)
             )
             record.record_counters()
             run.trainer.add_callback(record)
+            run.recorder.set_extra(PIPELINE_KEY, run.trainer._rr_pipeline_names())
         return run

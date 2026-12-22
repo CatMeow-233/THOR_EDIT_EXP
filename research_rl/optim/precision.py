@@ -8,10 +8,14 @@ bf16 (model loaded with ``dtype=bfloat16`` and no fp32 master copy), ``torch.opt
 ``w - lr * update`` back into the bf16 tensor with round-to-nearest-even: every update smaller than
 about half a unit in the last place (≈ ``|w| * 2**-8`` relative) is rounded away **silently**, step
 after step, so small learning rates or small corrections (e.g. :class:`P2PriorRule`'s
-``Σ Δα τ``) never reach the weights. HF ``TrainingArguments(bf16=True)`` is *not* affected: it
-keeps fp32 parameters and only autocasts the forward pass.
+``Σ Δα τ``) never reach the weights.
 
-Two standard remedies, both available through
+HF ``TrainingArguments(bf16=True)`` with fp32 parameters is affected in a different way. The fp32
+parameters accumulate every update, but autocast rounds the weights of matrix products to nearest in
+each forward pass, so the policy that is sampled and differentiated still lags behind them (arXiv:
+2610.41073). :mod:`research_rl.frontier.served_policy` measures this and has a remedy for that path.
+
+Two standard remedies for *stored* bf16 parameters, both available through
 :class:`~research_rl.optim.optimizer_wrapper.HookedOptimizer`:
 
 * **fp32 master weights** (``master_weights=True``): the optimizer updates an fp32 copy and the

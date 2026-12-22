@@ -216,7 +216,9 @@ class ResearchTrainerMixin:
         out_dir = self.args.output_dir  # type: ignore[attr-defined]
         self._rr_resume_info = None
         if overwrite and resume_from_checkpoint:
-            raise ValueError("overwrite=True starts a new run; it cannot be combined with resume_from_checkpoint")
+            raise ValueError(
+                "overwrite=True starts a new run; it cannot be combined with resume_from_checkpoint"
+            )
         if resume_from_checkpoint is True:
             resume_from_checkpoint = find_resumable_checkpoint(
                 out_dir, allow_legacy=allow_legacy_checkpoint, allow_incomplete=allow_incomplete_checkpoint
@@ -495,7 +497,17 @@ class ResearchCallback(TrainerCallback):
             )
         if self.recorder is not None:
             self.recorder.set_steps(**self._counters(state))
+            self._note_dither()
             self.recorder.finalize(status)
+
+    def _note_dither(self) -> None:
+        """A dither changed the starting weights (``research_rl.frontier.served_policy``): keep it in the record."""
+        from research_rl.frontier.served_policy import dither_record  # lazy: frontier imports the trainers
+
+        if self.recorder is not None and self.trainer is not None:
+            dither = dither_record(self.trainer.model)
+            if dither is not None:
+                self.recorder.record.setdefault("precision", {})["served_dither"] = dither
 
     def _nothing_saved(self) -> bool:
         earlier = self.recorder.record["checkpoints"] if self.recorder is not None else []
@@ -524,6 +536,7 @@ class ResearchCallback(TrainerCallback):
         if self._training or recorder.record["status"] == "created":
             if self._training:
                 recorder.set_steps(**self._counters(state))
+                self._note_dither()
             self._training = False
             recorder.fail(exc)
 
@@ -579,7 +592,9 @@ def check_arg_types(config_cls: type, args: Mapping[str, Any]) -> None:
         if types and types <= {"int", "float"}:
             raise numeric_string_error(f.name, value)
         if types == {"bool"}:
-            raise ConfigError(f"trainer.args.{f.name} must be a bool without quotes, got the string {value!r}")
+            raise ConfigError(
+                f"trainer.args.{f.name} must be a bool without quotes, got the string {value!r}"
+            )
 
 
 class TrainerAdapter:

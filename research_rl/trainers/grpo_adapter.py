@@ -22,7 +22,7 @@ Semantics of the installed TRL (1.18), checked numerically in ``tests/research_r
   :func:`research_rl.trainers.rl_common.eos_truncating_rollout`). ``mask_truncated_completions``
   zeroes rows whose last token is neither EOS nor pad.
 
-ResearchRL additions (policy-version stamps, trajectory log, advantage shaping, zero-advantage
+ResearchRL additions (policy-version stamps, trajectory log, reward transforms, advantage shaping, zero-advantage
 skipping, per-row expert routing with ``expert_manager=``) are described in :mod:`research_rl.trainers.rl_common`. Shaped advantages may be
 ``(B,)`` or per token ``(B, T)``. ``skip_zero_advantage_steps=True`` is refused with ``beta != 0``
 (the KL term is a separate loss term), with the entropy bonus, with the MoE aux loss and, at
@@ -35,6 +35,7 @@ from typing import Any, ClassVar
 
 import torch
 from trl import GRPOConfig, GRPOTrainer
+from trl.trainer.utils import nanstd
 
 from research_rl.core.registry import TRAINERS
 from research_rl.trainers.base import ResearchTrainerMixin
@@ -46,6 +47,7 @@ class ResearchGRPOTrainer(RLRolloutMixin, ResearchTrainerMixin, GRPOTrainer):  #
 
     multi_objective_aggregation: str
     beta: float
+    _rr_algorithm: ClassVar[str] = "grpo"
     _rr_advantage_ndims: ClassVar[tuple[int, ...]] = (1, 2)  # TRL's GRPO loss accepts (B,) and (B, T)
 
     def _rr_skip_conflicts(self) -> list[str]:
@@ -95,13 +97,27 @@ class ResearchGRPOTrainer(RLRolloutMixin, ResearchTrainerMixin, GRPOTrainer):  #
             return signal & ~unscorable
         return None
 
+    def _rr_advantage_rewards(self, mode: str) -> torch.Tensor | None:
+        """TRL's ``rewards`` right before it is centred, with TRL's float32 operations (bit-exact)."""
+        rpf = self._rr_rewards_per_func
+        if rpf is None or self.multi_objective_aggregation == "sum_then_normalize":
+            return self._rr_weighted_rewards()
+        grouped = rpf.view(-1, self._rr_num_generations(mode), rpf.shape[1])
+        mean_k = torch.nanmean(grouped, dim=1, keepdim=True)
+        std_k = nanstd(grouped, dim=1, keepdim=True) if grouped.shape[1] > 1 else torch.zeros_like(mean_k)
+        z = ((grouped - mean_k) / (std_k + 1e-4)).view(-1, rpf.shape[1])
+        rewards = (z * self.reward_weights.to(rpf.device).unsqueeze(0)).nansum(dim=1)
+        rewards[torch.isnan(rpf).all(dim=1)] = float("nan")
+        return rewards
+
 
 @TRAINERS.register("grpo")
 class GRPOAdapter(RLTrainerAdapter):
     """``TRAINERS.build("grpo")``: maps an ``ExperimentConfig`` onto :class:`ResearchGRPOTrainer`.
 
     Pass ``reward_funcs=...`` (and optionally ``rollout_func``, ``peft_config``,
-    ``trajectory_capacity``, ``expert_manager``, ``expert_column``) to ``build``. ``trainer.args`` go verbatim to ``trl.GRPOConfig``.
+    ``trajectory_capacity``, ``reward_transforms``, ``advantage_shapers``, ``expert_manager``,
+    ``expert_column``) to ``build``. ``trainer.args`` go verbatim to ``trl.GRPOConfig``.
     """
 
     algorithm: ClassVar[str] = "grpo"

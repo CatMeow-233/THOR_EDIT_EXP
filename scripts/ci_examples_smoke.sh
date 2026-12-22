@@ -3,7 +3,7 @@
 # Used by CI; numbers produced here are smoke-test values, not research results.
 set -euo pipefail
 OUT="${1:-runs/ci_smoke}"
-for ex in sft_tiny dpo_tiny distillation_tiny grpo_math_tiny rloo_math_tiny; do
+for ex in sft_tiny dpo_tiny distillation_tiny grpo_math_tiny rloo_math_tiny frontier_comparison_tiny; do
   echo "::group::examples/${ex}.py"
   python "examples/${ex}.py" --output-dir "${OUT}/${ex}" --max-steps 2
   echo "::endgroup::"
