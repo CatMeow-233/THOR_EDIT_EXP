@@ -850,10 +850,13 @@ class LeakageReport:
 
     @property
     def statement(self) -> str:
-        return (
+        text = (
             f"{self.cues.statement} Split kind: {self.templates.split_kind} "
             f"({self.templates.skeleton_item_share:.1%} of eval items use a train template)."
         )
+        if self.templates.exact_text_share > 0:
+            text += f" CONTAMINATED: {self.templates.exact_text_share:.1%} of eval prompts occur verbatim in train."
+        return text
 
     def to_dict(self) -> dict[str, Any]:
         return {

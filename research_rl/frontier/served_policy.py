@@ -60,8 +60,8 @@ Limits
 * HF does not reload ``config.json`` on resume. Pass :class:`ServedDitherCallback` (or
   :class:`ServedLagCallback`, which also restores the record) to *every* resume of a dithered run;
   otherwise later checkpoints have no flag in ``config.json``, only in ``trainer_state.json``.
-* The dither is not mentioned in ``record.json`` of :mod:`research_rl.trainers.base`; read
-  ``dither_record(model)``.
+* ``record.json`` gets the dither record (``precision.served_dither``) when ``train()`` ends or fails;
+  before that read ``dither_record(model)``.
 * Parameters *stored* in bf16 need ``HookedOptimizer(master_weights=True, write_rounding="stochastic")``.
 * No claim about model quality. In 2611.39082v1 (Table 4) nearest rounding with twice the learning
   rate beat both unbiased rules, so any gain must be compared with a tuned learning rate.

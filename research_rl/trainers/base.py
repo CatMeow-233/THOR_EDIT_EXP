@@ -501,13 +501,23 @@ class ResearchCallback(TrainerCallback):
             self.recorder.finalize(status)
 
     def _note_dither(self) -> None:
-        """A dither changed the starting weights (``research_rl.frontier.served_policy``): keep it in the record."""
-        from research_rl.frontier.served_policy import dither_record  # lazy: frontier imports the trainers
+        """A dither changed the starting weights (``research_rl.frontier.served_policy``): keep it in the record.
 
-        if self.recorder is not None and self.trainer is not None:
-            dither = dither_record(self.trainer.model)
-            if dither is not None:
-                self.recorder.record.setdefault("precision", {})["served_dither"] = dither
+        Never raises: it runs while a run is being closed, and must not hide the error that ended it.
+        """
+        if self.recorder is None or self.trainer is None:
+            return
+        try:
+            from research_rl.frontier import served_policy  # lazy: frontier imports the trainers
+
+            # The trainer state still has the record if a dithered run was resumed without its callback.
+            dither = served_policy._saved_record(self.trainer.state.stateful_callbacks)
+            dither = dither or served_policy.dither_record(self.trainer.model)
+        except Exception as error:
+            warnings.warn(f"could not read the dither record: {error!r}", UserWarning, stacklevel=2)
+            return
+        if dither is not None:
+            self.recorder.record.setdefault("precision", {})["served_dither"] = dither
 
     def _nothing_saved(self) -> bool:
         earlier = self.recorder.record["checkpoints"] if self.recorder is not None else []

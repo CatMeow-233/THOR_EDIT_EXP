@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import random
 from pathlib import Path
@@ -67,13 +68,17 @@ ARMS: dict[str, tuple[float, tuple[Any, ...]]] = {
 }
 
 
-def problems(n: int, seed: int) -> list[LeakItem]:
-    rng = random.Random(seed)
-    pairs = [(rng.randint(10, 99), rng.randint(10, 99)) for _ in range(n)]
-    return [
-        LeakItem(id=f"{seed}-{i}", prompt=f"{a}+{b}=", answer="even" if (a + b) % 2 == 0 else "odd")
-        for i, (a, b) in enumerate(pairs)
-    ]
+def problem_splits(sizes: dict[str, int], seed: int) -> dict[str, list[LeakItem]]:
+    """Disjoint splits: drawing each split on its own would put some test prompts into the training set."""
+    pairs = [(a, b) for a in range(10, 100) for b in range(10, 100)]
+    drawn = iter(random.Random(seed).sample(pairs, sum(sizes.values())))
+    return {
+        split: [
+            LeakItem(id=f"{split}-{i}", prompt=f"{a}+{b}=", answer="even" if (a + b) % 2 == 0 else "odd")
+            for i, (a, b) in zip(range(n), drawn)
+        ]
+        for split, n in sizes.items()
+    }
 
 
 def is_correct(completion: str, answer: str) -> bool:
@@ -168,6 +173,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     args = p.parse_args(argv)
     if args.max_steps is not None:
         args.seeds, args.budget = 2, 100 * args.max_steps
+    if args.budget <= 0:
+        p.error("the token budget must be positive")
+    if not (math.isfinite(args.margin) and args.margin > 0):
+        p.error("--margin must be positive and finite")
     if args.seeds < 2:
         p.error("one seed cannot support a claim about a method; use --seeds 2 or more")
     return args
@@ -176,8 +185,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> dict[str, Any]:
     args = parse_args(argv)
     out = Path(args.output_dir)
+    (out / "comparison.json").unlink(missing_ok=True)  # never leave an old report next to new outcomes
     family = PrimaryFamily((PRIMARY,))
-    train_items, eval_items = problems(200, seed=1), problems(100, seed=2)
+    splits = problem_splits({"train": 200, "monitor": 8, "test": 100}, seed=1)
+    train_items, eval_items = splits["train"], splits["test"]
 
     leaks = audit_dataset(train_items, eval_items, n_permutations=199)
     base = TRLRule(loss_type="dr_grpo", scale_rewards="none")
@@ -185,7 +196,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     # The audit takes one binary reward; behind AnchorGate the brevity term only separates correct answers.
     objectives = {name: audit_rule(rule, num_generations=GROUP) for name, rule in rules.items()}
 
-    data = as_dataset(train_items), as_dataset(problems(8, seed=3))  # the monitor never sees the test items
+    data = as_dataset(train_items), as_dataset(splits["monitor"])
     records: dict[str, list[dict]] = {}
     outcomes: dict[str, ItemOutcomes] = {}
     seeds = tuple(range(args.seeds))
@@ -205,7 +216,9 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     result = crossed_paired_test(outcomes["max_at_2"], outcomes["grpo"])
     decision = family.decide({PRIMARY: result.crossed.p_value})[PRIMARY]
     report = {
-        "leaking_cues": [cue.name for cue in leaks.cues.flagged],
+        "leaking_cues": list(leaks.flagged),
+        "test_prompts_seen_in_training": leaks.templates.exact_text_share,
+        "leak_statement": leaks.statement,
         "implied_weight_at_pass_rate_0.1_0.5_0.9": {
             name: audit.weight([0.1, 0.5, 0.9]).tolist() for name, audit in objectives.items()
         },
