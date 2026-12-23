@@ -67,12 +67,14 @@ class DataParallelPPOActor(BasePPOActor):
     def _fused_spec(self, labels, keep, temperature, calc_entropy, entropy_grad):
         cfg = self.fused_logprob
         # null/auto: FP32 dW buffer for BF16/FP16 heads; weight: buffer in the weight dtype
-        accum = cfg.get('dw_accum_dtype', None)
+        # Dynamo 2.6 can raise KeyError while tracing .get() on a dict subclass
+        # when an optional key is absent. Keep the same defaults for partial configs.
+        accum = cfg['dw_accum_dtype'] if 'dw_accum_dtype' in cfg else None
         accum = {None: None, 'auto': None, 'weight': 'weight', 'fp32': torch.float32, 'float32': torch.float32}[accum]
         return chunked_logprob.FusedLogprobSpec(labels=labels,
                                                 keep=keep,
                                                 temperature=temperature,
-                                                chunk_size=cfg.get('chunk_size', 1024),
+                                                chunk_size=cfg['chunk_size'] if 'chunk_size' in cfg else 1024,
                                                 compute_entropy=calc_entropy,
                                                 entropy_grad=entropy_grad and torch.is_grad_enabled(),
                                                 accum_dtype=accum)

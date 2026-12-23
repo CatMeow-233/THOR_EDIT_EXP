@@ -135,7 +135,8 @@ def chunked_linear_cross_entropy(
     """Exact memory-efficient Chunked Linear Cross-Entropy (Cut-CE / Liger style).
 
     Avoids materializing the full `[N, V]` logits tensor in HBM.
-    Mathematically identical to `F.cross_entropy(F.linear(hidden, weight, bias), targets)`.
+    Mean over non-ignored tokens, with one target per flattened hidden row.
+    An empty or fully ignored batch gives zero loss and zero gradients.
 
     `checkpoint_chunks` (default True) matters only when gradients are needed: autograd
     would otherwise keep the `[chunk, V]` log-softmax of EVERY chunk until `backward()`,
@@ -146,17 +147,20 @@ def chunked_linear_cross_entropy(
     if chunk_size <= 0:
         raise ValueError(f"chunk_size must be > 0, got {chunk_size}")
     h_flat = hidden.reshape(-1, hidden.size(-1))
-    t_flat = targets.reshape(-1)
     n_tok = h_flat.size(0)
-    valid_total = (t_flat != ignore_index).sum()
-    if valid_total.item() == 0:
-        return h_flat.sum() * 0.0
+    if targets.numel() != n_tok:
+        raise ValueError(f"Expected one target per hidden row ({n_tok}), got {targets.numel()} targets")
+    t_flat = targets.reshape(-1)
+    # Sum reduction gives a differentiable zero even for an all-ignored chunk.
+    # Keep the divisor on device and connect the head even when hidden is frozen.
+    denom = (t_flat != ignore_index).sum().clamp_min(1)
+    if n_tok <= chunk_size:
+        return _chunk_ce_sum(h_flat, weight, bias, t_flat, ignore_index) / denom
 
     acc_dtype = torch.float64 if hidden.dtype == torch.float64 else torch.float32
     total_loss = hidden.new_zeros((), dtype=acc_dtype)
     use_ckpt = (
         checkpoint_chunks
-        and n_tok > chunk_size
         and torch.is_grad_enabled()
         and any(t is not None and t.requires_grad for t in (h_flat, weight, bias))
     )
@@ -173,7 +177,7 @@ def chunked_linear_cross_entropy(
         else:
             loss_c = _chunk_ce_sum(h_c, weight, bias, t_c, ignore_index)
         total_loss = total_loss + loss_c
-    return total_loss / valid_total.to(total_loss.dtype)
+    return total_loss / denom
 
 
 class ChunkedLinearCrossEntropy(nn.Module):

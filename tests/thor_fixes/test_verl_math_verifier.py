@@ -9,7 +9,7 @@ verl/utils/reward_score/math_verifier.py 的 is_equiv 回歸測試
   strip_string 備援走不到；排版不同但正規化後相同的答案被判錯。
 
 需要 math_verify；系統 Python 沒有時整組跳過（跳過不算通過）。
-本機實測用的是 math-verify 0.9.0（requirements 釘 0.7.0，0.7.0 未實測）。
+覆蓋 requirements 鎖定的 math-verify 0.7.0 和啟動包原先測試的 0.9.0。
 """
 import os
 import sys

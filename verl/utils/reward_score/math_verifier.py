@@ -15,6 +15,7 @@
 import signal
 import re
 from contextlib import contextmanager
+from dataclasses import replace
 import importlib.util
 from verl.utils.reward_score.eval import normalize_final_answer
 from math_verify import parse, verify, LatexExtractionConfig
@@ -178,7 +179,12 @@ def _parse_latex_safe(norm_str):
     # 一律包進 $…$ 並只用 LaTeX 抽取：不包 $ 時 parse 只會從開頭抽出整數（2\sqrt{3} -> 2）
     if not norm_str:
         return []
-    return parse('$' + norm_str + '$', extraction_config=[LatexExtractionConfig()])
+    config = LatexExtractionConfig()
+    # latex2sympy2_extended 1.11 将 ab、bc 列为单位，会把 2ab 和 2bc 都化为 2。
+    # 对这种紧连系数的变量保留完整的代数式，其他解析选项保持不变。
+    if re.fullmatch(r"[+-]?[0-9]+(?:ab|bc)", norm_str):
+        config = replace(config, normalization_config=replace(config.normalization_config, units=False))
+    return parse('$' + norm_str + '$', extraction_config=[config])
 
 
 # string normalization from https://github.com/EleutherAI/lm-evaluation-harness/blob/master/lm_eval/tasks/hendrycks_math.py
@@ -191,6 +197,12 @@ def is_equiv(str1, str2, verbose=False):
     # 先轉成字串（標準答案可能是整數，例如 6）
     orig1, orig2 = str(str1), str(str2)
     if orig1.strip().lower() == orig2.strip().lower(): return True
+    # 1.10.1 和 1.11 对 apple 计数单位处理不同。只接受完整的整数计数和对应裸整数，
+    # 必须在去空格之前匹配，不能截取任意数学表达式的数字前缀。
+    for counted, number in ((orig1, orig2), (orig2, orig1)):
+        match = re.fullmatch(r"([0-9]+)[ \t]+apples?", counted.strip(), re.IGNORECASE)
+        if match and match[1] == number.strip():
+            return True
     norm1, norm2 = orig1, orig2
     try:
         norm1=normalize_final_answer(orig1)
@@ -371,7 +383,6 @@ def strip_string(string):
 
     # remove percentage
     string = string.replace("\\%", "")
-    string = string.replace("\%", "")  # noqa: W605
 
     # " 0." equivalent to " ." and "{0." equivalent to "{." Alternatively, add "0" if "." is the start of the string
     string = string.replace(" .", " 0.")

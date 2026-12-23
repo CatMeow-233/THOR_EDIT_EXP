@@ -1,9 +1,10 @@
 # RTX 5090 (`sm_120`, 32GB GDDR7) Zero-Blocker Launch Runbook
 
-- **Branch**: `CatMeow-233/rtx5090-launch-ready` (isolated local branch, NOT pushed to any remote)
+- 当前本地分支为 `gpt/fix-prszi5-merged`。第 4.6 节记录两版差异及合并后的 CPU 验证结果。
+- 原始启动包分支为 `CatMeow-233/rtx5090-launch-ready`。
 - **Parent Merged Base Commit**: `b06d44913eaa9fad7f022513d6b5d615a1016620` (`b06d449`, locked from `CatMeow-233/thor-5090-mustfix`, branched from `6d4db45`)
-- **Hard Invariant**: `git diff --name-only b06d449..HEAD` touches **ONLY** files under `5090_launch_pack/` (zero modifications to the 6 merged files or `tests/thor_fixes/`).
-  - **No longer true after section 4.5**: the actor/rollout switches change `verl/workers/actor/dp_actor.py`, `verl/trainer/ppo/ray_trainer.py` and `verl/workers/rollout/vllm_rollout/vllm_rollout_spmd.py` (three of the six sealed files) plus unsealed verl files. Every new behaviour is off by default; `tests/thor_fixes/` is unchanged.
+- 原始启动包只改动了 `5090_launch_pack/`。这一限制在第 4.5 节引入 VERL 开关后已失效。
+  - 第 4.5 节的开关已涉及启动包之外的 VERL 代码。第 4.6 节还更新了两个判定器和回归测试。当前文件摘要见 `audit_report.json` 中的 `file_sha256`。
 - **Audit Seal**: `5090_launch_pack/audit_report.json`
 - **Quarantined Claims**: `5090_launch_pack/QUARANTINED_CLAIMS.md` (**Read before designing new 5090 experiments!**)
 
@@ -37,11 +38,11 @@
 
 ## 2. 5090 上机必查前提（本机未验证项）
 
-在正式启动任何 5090 训练或大规模评测前，必须在真实 5090 训练環境下确认以下两项本机尚未执行验证的前提：
+在正式训练或大规模评测前，请在真实 5090 训练环境中再次核对以下两项。
 
-1. **`math-verify` 版本差异（本机 `0.9.0` vs `requirements.txt` 锁定 `0.7.0`）**：
-   - 本机全部验证均运行在 `math-verify 0.9.0`（`latex2sympy2_extended 1.11.0`）；仓库 `requirements.txt` 锁定 `math-verify==0.7.0`（`latex2sympy2_extended==1.10.1`），仅做过源码级兼容检查（确认 `0.7.0` 顶层导出 `LatexExtractionConfig`、`parse`、`verify` 签名及返回格式一致），**未在本机实际执行 `0.7.0`**。
-   - **必做动作**：5090 上机第一步必须在真实训练环境中执行 `python3 -B -m unittest discover -s tests/thor_fixes -v`，确认 37/37 全绿（若缺 `math_verify` 或版本不兼容，该测试会明确失败，不会静默跳过）。
+1. **核对数学判定依赖**
+   - 第 4.6 节已分别验证仓库锁定的 `math-verify 0.7.0` 和早期启动包使用的 `0.9.0`。
+   - 5090 训练环境仍需执行 `python3 -B -m unittest discover -s tests/thor_fixes -v`，确认 38 项全部通过且无跳过。
 2. **`math_verify` 的 `SIGALRM` 超时在 Ray 多线程 / Worker 进程中的行为**：
    - `math_verify` 的解析超时依赖 `SIGALRM`，仅在进程主线程生效；若在非主线程调用，`0.7.0` 的 `parse()` 会吞掉异常并每次返回 `[]`，导致判定器静默退化为纯字符串比对。
    - **必做动作**：目前尚未在 5090 的真实 Ray worker 进程中端到端实测；在 `run_code_grpo.sh` smoke run 启动后，务必抽查包含根号或分数（如 `\frac{1}{2}` 对 `0.5`、`2\sqrt{3}` 对 `\sqrt{12}`）的正确答案是否正常获得 `1.0` 奖励。
@@ -60,10 +61,10 @@
 ### Step 1: Sync Branch & Run Mandatory Pre-Flight Verification (< 15 seconds)
 
 ```bash
-git checkout CatMeow-233/rtx5090-launch-ready
+git rev-parse HEAD  # 核对部署的是已验证的合并提交
 nvidia-smi  # confirm RTX 5090 (sm_120, 32GB GDDR7)
 
-# 1a. MANDATORY FIRST CHECK (fails loudly if math_verify is missing or incompatible with 0.7.0/0.9.0!)
+# 1a. 确认 math_verify 已安装，38 项全部通过且无跳过
 python3 -B -m unittest discover -s tests/thor_fixes -v
 
 # 1b. Launch pack & thor_fast_eval full regression suite (verifies all 7 P1/P2 hardening fixes + FP64 parity)
@@ -144,7 +145,7 @@ PYTHONPATH=5090_launch_pack python3 -m thor_fast_eval eval \
 - `ChunkedLinearCrossEntropy`: `loss_abs_err = 1.78e-15`, `grad_hidden_max_abs_err = 0.0`, `grad_weight_max_abs_err = 2.43e-17`
 - Stage 4 `varlen_causal_sdpa` cross-document leakage: **`0.0`** (exact bit-for-bit isolation)
 
-### 4.3 File SHA-256 Manifest
+### 4.3 原始启动包的历史 SHA-256 清单
 
 #### Merged Base Files at `b06d449` (LOCKED — ZERO Edits)
 
@@ -172,7 +173,7 @@ PYTHONPATH=5090_launch_pack python3 -m thor_fast_eval eval \
 | `3e94b19ca33f8abe` | `5090_launch_pack/thor_fast_eval/cli.py` |
 | `23b9b55bb140d5de` | `5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py` |
 
-*(Full 64-char SHA-256 digests are sealed in `5090_launch_pack/audit_report.json`.)*
+当前合并版的完整 SHA-256 摘要以 `5090_launch_pack/audit_report.json` 的 `file_sha256` 为准。
 
 ### 4.4 Change After the Mac Pre-Flight: `ChunkedLinearCrossEntropy` Backward Memory
 
@@ -237,7 +238,36 @@ Qwen2.5-Math-7B: `V = 152064`, `d = 3584`, 7.62e9 params; Qwen2.5-1.5B: `V = 151
 5. V4: run `nvidia-smi --query-gpu=memory.used --format=csv,noheader -lms 100` during the first rollout entry with `offload_actor_before_kv_cache` True and False. Confirms: lower peak with True. What "identical" claims is that vLLM serves the same weights from the same KV pool, so check that directly: after the first `__enter__`, log a checksum of the vLLM weights (FP64 sum over the parameters of the model the vLLM worker holds; in vLLM 0.8.5 with the V0 engine it should be reachable as `inference_engine.llm_engine.model_executor.driver_worker.worker.model_runner.model`, an attribute path read from the source and not run here) and the number of KV blocks (`inference_engine.llm_engine.cache_config.num_gpu_blocks`) in both runs; equal values confirm, different values refute. Do not compare the generated samples alone: the rollout is multi-turn with sandbox calls whose timeouts depend on wall-clock time, so two runs with the same config can already differ. If samples are compared, first run the False arm twice and count only differences beyond the False-vs-False difference (or use `use_remote_code` off and a fixed prompt set).
 6. `trainer.reuse_first_reward=True`: compare `timing_s/reward` and the reward metrics with a run without it.
 
-Pre-existing, not changed here: `run_code_grpo.sh` passes `+trainer.samples_save_path`, but `trainer.samples_save_path` already exists in `ppo_trainer.yaml`. Hydra refuses `+` for an existing key, so the script as written is expected to stop there (not run here: Hydra is not installed on this host).
+在 Hydra 1.3.2 与 OmegaConf 2.3.0 下，使用示例项目名和实验名，脚本中的 62 项覆盖可组合成功，包括初始值为 null 的 `+trainer.samples_save_path`。本次只核对配置，未启动 Ray。
 
 - **Regression tests**: `tests/thor_perf/` (`test_chunked_logprob.py`, `test_dp_actor_fused.py`, `test_fsdp_cpu.py`, `test_v1_entropy_reward.py`, `test_reward_reuse_rows.py`, `test_defaults.py`, `test_v2_rollout_config.py`, `test_v4_colocate_order.py`).
 - **Review fixes in the same change** (all re-run on the CPU host): FP32 dW buffer by default for BF16/FP16 heads (`TestDwBufferPrecision`); model-type allow-list for the patched head (`TestPassthroughModelTypes`); the installed-vLLM tag check moved to a separate interpreter; the reward-reuse test now runs the real `DataProto`, `_balance_batch`, `NaiveRewardManager` and math verifier (`test_reward_reuse_rows.py`; the earlier test compared two tensors it built itself and did not call the repository code); yaml defaults, the trainer kwarg and the worker offload hook are tested by value (`test_defaults.py`); `div_` at `T = 1.0` is counted (`test_no_logits_division_at_temperature_one`). Each of these tests fails on a planted mutant of the code it covers (yaml defaults flipped, `or True` in the trainer kwarg, a no-op offload hook, reuse never taken, `div_` always applied, BF16 default buffer, allow-list check removed).
+
+### 4.6 合并修复的 CPU 对照（2026-12-23）
+
+共同基点为 `f1c4582`。以 `37ef826` 为底，移植只读工作树 `fix-launch-pack-bugs` 中的共享转移表与无同步归一化。下表用同一台 Mac、PyTorch 2.13.0、单线程 CPU 运行三个版本。
+
+| 检查 | 原修复版 `d992db5` | `37ef826` | 合并版 |
+|---|---|---|---|
+| 分块交叉熵反向保留量 | 521.03 MiB | 9.03 MiB | 9.03 MiB |
+| 交叉熵图数 / 断图数 | 1 / 0 | 2 / 1 | 1 / 0 |
+| 全忽略标签且仅训练输出头 | 零梯度 | 反向报错 | 零梯度 |
+| 多一个标签 | 静默接受 | 静默接受 | 抛出 `ValueError` |
+| 训练与验证的马尔可夫转移表 | 共用 | 独立生成 | 共用，去重失败报错 |
+| 分块训练第 300 步损失 / 验证 NLL | 1.708839 / 1.777323 | 1.573510 / 8.643951 | 1.708839 / 1.777323 |
+| VERL 融合对数概率、零系数熵免梯度、首轮奖励复用 | 无 | 默认关闭 | 保留，仍默认关闭 |
+
+**复测口径**
+
+- 反向保留量按 `saved_tensors_hooks` 对底层存储去重统计，含权重。FP32 尺寸为 `N=4096, d=64, V=32768, chunk=512`。合并版关闭检查点时为 521.03 MiB。相对密集交叉熵，原尺寸 FP32 损失绝对差为 `1.91e-6`，检查点开关两侧损失相同。原尺寸和含偏置、尾块、部分忽略的 53 行探针中，FP32 梯度最大绝对差为 `1.49e-8`，53 行 FP64 为 `4.17e-17` 以内。
+- PyTorch 2.6.0 与 2.13.0 均通过 `torch.compile(backend="aot_eager", fullgraph=True)` 交叉熵前向和反向。隐藏层冻结或训练、部分或全部忽略的四种组合均为单图零断图。完整 actor 的测试替身在去填充时仍有 `int(seqlens.max())` 断图。
+- 使用 `TestStage1Bugfixes.test_bugfix_converged_val_nll_decreases_with_train_loss` 的参数，种子 0，批量 8，序列长度 32，词表 64。共享转移表后，训练与验证分开采样、完整序列不重合。不同版本的验证集分布有变化，表中差异不能用于推断模型能力提升。
+- 只有原生、未替换 `forward` 的 `nn.Linear` 走直接权重计算。自定义子类和实例覆盖由原始前向分块执行。融合配置的可选项先判断键是否存在，避免 PyTorch 2.6 追踪字典子类的 `.get()` 时抛出 `KeyError`。
+
+**数学判定**
+
+`math-verify 0.7.0` 搭配 `latex2sympy2_extended 1.10.1` 会将归一化后的 `3apples` 当成乘积，`0.9.0` 搭配 `1.11.0` 会去掉单位。两处判定器在去空格前只为完整的整数加空格加 `apple` 或 `apples` 与相同裸整数提供兼容处理，依赖锁定不变。对紧跟整数的 `ab` 和 `bc` 关闭第三方单位剥离，防止两个不同单项式都退化成同一数字。两套测试均检查不同根式、幂次、变量乘积和带尾随算式的误判。
+
+**验收边界**
+
+第 3 节和第 4.5.4 节的测试各自启动独立进程。在 PyTorch 2.6.0 和 2.13.0 上分别运行四套 CPU 测试，每版 138 项通过、0 项失败、1 项跳过。启动包 31 项、快速评测 15 项、数学与训练修复 38 项全部通过，性能套件 55 项中 54 项通过，缺少 vLLM 跳过 1 项。用 `math-verify 0.9.0` 复测的 38 项另计。5090 上仍需实测显存、吞吐与 `wake_up(tags)`。以脚本输出的有效 token 数为准，若同档基线显存不足，便无法计算该档相对基线的误差。

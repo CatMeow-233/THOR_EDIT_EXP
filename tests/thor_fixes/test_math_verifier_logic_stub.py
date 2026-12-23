@@ -20,6 +20,7 @@ import re
 import sys
 import types
 import unittest
+from dataclasses import dataclass
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _loader  # noqa: E402
@@ -28,8 +29,13 @@ import _loader  # noqa: E402
 def _fake_math_verify():
     fake = types.ModuleType("math_verify")
 
-    class LatexExtractionConfig:  # 合併版硬匯入這個名稱
-        pass
+    @dataclass(frozen=True)
+    class NormalizationConfig:
+        units: bool = True
+
+    @dataclass(frozen=True)
+    class LatexExtractionConfig:
+        normalization_config: NormalizationConfig = NormalizationConfig()
 
     def parse(s, extraction_config=None):
         if len(s) >= 2 and s.startswith("$") and s.endswith("$"):

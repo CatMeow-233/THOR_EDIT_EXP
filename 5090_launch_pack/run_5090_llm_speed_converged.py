@@ -22,7 +22,7 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -143,24 +143,111 @@ def fold_lm_rmsnorms(model: MiniSwiGLULM, out_dtype: Optional[torch.dtype] = Non
     return folded
 
 
-def make_synthetic_lm_batches(
-    n_batches: int, batch_size: int, seq_len: int, vocab_size: int, seed: int
-) -> List[torch.Tensor]:
-    """Deterministic Markovian token stream (learnable structure for converged-loss verification)."""
+def make_markov_transition_table(
+    vocab_size: int, seed: int, n_branches: int = 4
+) -> torch.Tensor:
+    """Build a deterministic low-entropy Markov transition table `[vocab_size, n_branches]`."""
+    if vocab_size <= 0:
+        raise ValueError(f"vocab_size must be > 0, got {vocab_size}")
+    if n_branches <= 0:
+        raise ValueError(f"n_branches must be > 0, got {n_branches}")
     g = torch.Generator().manual_seed(seed)
-    # Build reproducible low-entropy Markov transition table so loss smoothly decreases
-    next_tok = torch.randint(0, vocab_size, (vocab_size, 4), generator=g)
-    batches: List[torch.Tensor] = []
-    for _ in range(n_batches):
-        x = torch.empty((batch_size, seq_len + 1), dtype=torch.long)
-        cur = torch.randint(0, vocab_size, (batch_size,), generator=g)
-        x[:, 0] = cur
-        for t in range(1, seq_len + 1):
-            branch = torch.randint(0, 4, (batch_size,), generator=g)
-            cur = next_tok[cur, branch]
-            x[:, t] = cur
-        batches.append(x)
-    return batches
+    return torch.randint(0, vocab_size, (vocab_size, n_branches), generator=g)
+
+
+def _sample_markov_batch(
+    table: torch.Tensor, batch_size: int, seq_len: int, g: torch.Generator
+) -> torch.Tensor:
+    vocab_size, n_branches = table.shape
+    x = torch.empty((batch_size, seq_len + 1), dtype=torch.long)
+    cur = torch.randint(0, vocab_size, (batch_size,), generator=g)
+    x[:, 0] = cur
+    for t in range(1, seq_len + 1):
+        branch = torch.randint(0, n_branches, (batch_size,), generator=g)
+        cur = table[cur, branch]
+        x[:, t] = cur
+    return x
+
+
+def make_synthetic_lm_batches(
+    n_batches: int,
+    batch_size: int,
+    seq_len: int,
+    vocab_size: int,
+    seed: int,
+    transition_table: Optional[torch.Tensor] = None,
+    n_branches: int = 4,
+) -> List[torch.Tensor]:
+    """Deterministic Markovian token stream (learnable structure for converged-loss verification).
+
+    When `transition_table` is supplied, sequences are sampled from that exact shared Markov
+    transition table while `seed` controls only the sequence RNG draws.
+    """
+    g = torch.Generator().manual_seed(seed)
+    if transition_table is None:
+        # Build reproducible low-entropy Markov transition table so loss smoothly decreases
+        next_tok = torch.randint(0, vocab_size, (vocab_size, n_branches), generator=g)
+    else:
+        next_tok = transition_table
+    if next_tok.ndim != 2 or next_tok.size(0) != vocab_size or next_tok.size(1) == 0:
+        raise ValueError(
+            f"transition_table must have shape [{vocab_size}, n_branches] with n_branches > 0, "
+            f"got {tuple(next_tok.shape)}"
+        )
+    return [_sample_markov_batch(next_tok, batch_size, seq_len, g) for _ in range(n_batches)]
+
+
+def make_train_val_lm_splits(
+    *,
+    n_train_batches: int,
+    n_val_batches: int = 1,
+    batch_size: int,
+    seq_len: int,
+    vocab_size: int,
+    seed: int,
+    n_branches: int = 4,
+) -> Tuple[List[torch.Tensor], List[torch.Tensor], torch.Tensor]:
+    """Generate strictly disjoint train and validation batches from ONE shared Markov table.
+
+    Uses separate deterministic RNG seeds for:
+      - the shared transition table (`seed * 997 + 13`),
+      - training sequence draws (`seed * 997 + 37`),
+      - validation sequence draws (`seed * 997 + 99`),
+    and resamples any validation sequence collision so train and val share zero exact windows.
+    """
+    transition_table = make_markov_transition_table(
+        vocab_size=vocab_size, seed=seed * 997 + 13, n_branches=n_branches
+    )
+    train_batches = make_synthetic_lm_batches(
+        n_batches=n_train_batches,
+        batch_size=batch_size,
+        seq_len=seq_len,
+        vocab_size=vocab_size,
+        seed=seed * 997 + 37,
+        transition_table=transition_table,
+    )
+    val_batches = make_synthetic_lm_batches(
+        n_batches=n_val_batches,
+        batch_size=batch_size,
+        seq_len=seq_len,
+        vocab_size=vocab_size,
+        seed=seed * 997 + 99,
+        transition_table=transition_table,
+    )
+    seen = {tuple(row.tolist()) for batch in train_batches for row in batch}
+    resample_g = torch.Generator().manual_seed(seed * 997 + 193)
+    for batch in val_batches:
+        for row in batch:
+            key = tuple(row.tolist())
+            for _ in range(64):
+                if key not in seen:
+                    break
+                row.copy_(_sample_markov_batch(transition_table, 1, seq_len, resample_g)[0])
+                key = tuple(row.tolist())
+            if key in seen:
+                raise ValueError("Could not sample disjoint validation sequences after 64 retries")
+            seen.add(key)
+    return train_batches, val_batches, transition_table
 
 
 def run_converged_benchmark(
@@ -223,14 +310,15 @@ def run_converged_benchmark(
 
     for seed_idx, seed in enumerate(seeds):
         seed_everything(seed)
-        train_batches = make_synthetic_lm_batches(
-            n_batches=max(4, min(steps, 64)),
+        train_batches, val_batches, _ = make_train_val_lm_splits(
+            n_train_batches=max(4, min(steps, 64)),
+            n_val_batches=1,
             batch_size=batch_size,
             seq_len=seq_len,
             vocab_size=vocab_size,
-            seed=seed * 997 + 13,
+            seed=seed,
         )
-        val_batch = make_synthetic_lm_batches(1, batch_size, seq_len, vocab_size, seed=seed * 997 + 99)[0].to(device)
+        val_batch = val_batches[0].to(device)
 
         base_model = MiniSwiGLULM(
             vocab_size=vocab_size, d_model=d_model, n_heads=n_heads, d_ff=d_ff, n_layers=n_layers
@@ -342,6 +430,7 @@ def run_converged_benchmark(
             "steps": steps,
             "warmup_steps": warmup_steps,
             "arm_order_policy": "alternating_per_seed_with_per_arm_warmup",
+            "val_split_policy": "shared_markov_table_disjoint_sequences",
             "batch_size": batch_size,
             "seq_len": seq_len,
             "vocab_size": vocab_size,

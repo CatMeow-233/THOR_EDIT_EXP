@@ -10,7 +10,7 @@ inference/math_verifier.py 的 is_equiv 回歸測試
   strip_string 備援走不到；排版不同但正規化後相同的答案被判錯。
 
 需要 math_verify；系統 Python 沒有時整組跳過（跳過不算通過）。
-本機實測用的是 math-verify 0.9.0（requirements 釘 0.7.0，0.7.0 未實測）。
+覆蓋 requirements 鎖定的 math-verify 0.7.0 和啟動包原先測試的 0.9.0。
 """
 import os
 import sys
@@ -53,6 +53,18 @@ class TestInferenceIsEquiv(unittest.TestCase):
     def test_compute_score_integer_ground_truth(self):
         # 標準答案是整數 6：原版與甲因 AttributeError 被吞掉而給 0 分
         self.assertEqual(self.m.compute_score("so \\boxed{6}", 6), 1.0)
+
+    def test_count_units_do_not_truncate_expressions(self):
+        for verifier in (self.m, _loader.load_verl_math_verifier()):
+            for pred, gt, expected in (
+                ("3 apples", "3", True), ("1 apple", 1, True), ("17", "17 apples", True),
+                ("4 apples", "3", False), ("3 apples + 1", "3", False), ("3 xy", "3", False),
+                ("2ab", "2bc", False), ("2ab", "2", False), ("2ab", "2ba", True),
+                ("2*sqrt(3)", "2*sqrt(2)", False), (r"2\sqrt{3}", r"2\sqrt{2}", False),
+                (r"2\sqrt{3}\text{ apples}", r"2\sqrt{2}", False),
+            ):
+                with self.subTest(verifier=verifier.__name__, pred=pred, gt=gt):
+                    self.assertEqual(verifier.is_equiv(pred, gt), expected)
 
     def test_same_verdicts_as_verl(self):
         # 兩支判定器的 is_equiv 必須逐組給出相同結果

@@ -43,6 +43,7 @@ from speed_modules import (
     ChunkedLinearCrossEntropy,
     RMSNorm,
     UnitRMSNorm,
+    chunked_linear_cross_entropy,
     fold_rmsnorm_into_linear_list,
     fold_rmsnorm_pair,
     pack_varlen_sequences,
@@ -50,7 +51,11 @@ from speed_modules import (
     verify_rmsnorm_fold_fp64,
 )
 from bench_5090_roofline import DRY_RUN_PROFILES, SparseMoEBlock
-from run_5090_llm_speed_converged import run_converged_benchmark
+from run_5090_llm_speed_converged import (
+    make_synthetic_lm_batches,
+    make_train_val_lm_splits,
+    run_converged_benchmark,
+)
 from thor_fast_eval.backends import BackendClient, BackendConfig, BackendRequestError, GenerationParams
 from thor_fast_eval.engine import EvalConfig, EvalItem, FastEvalEngine, parse_eval_item
 from thor_fast_eval.verifiers import compare_runs, verify_prediction
@@ -955,6 +960,322 @@ class TestLosslessSpeedAndRooflineBench(unittest.TestCase):
             self.assertLess(data["fp64_parity_audits"]["chunked_ce"]["loss_abs_err"], 1e-12)
             self.assertGreaterEqual(data["meta"]["warmup_steps"], 1)
             self.assertEqual(len(data["per_seed"][0]["arm_order"]), 2)
+            self.assertEqual(
+                data["meta"]["val_split_policy"], "shared_markov_table_disjoint_sequences"
+            )
+
+
+class TestStage1Bugfixes(unittest.TestCase):
+    """Regression tests for Stage 1 RTX 5090 real-GPU bugs (ChunkedLinearCE host sync & val_batch mismatch)."""
+
+    def test_bugfix_chunked_ce_ast_zero_host_sync_calls(self):
+        """AST check: zero .item()/.tolist()/.cpu()/.numpy() calls in hot forward/backward paths of speed_modules.py."""
+        src_path = PACK_DIR / "speed_modules.py"
+        tree = ast.parse(src_path.read_text(encoding="utf-8"), filename=str(src_path))
+        forbidden_attrs = {"item", "tolist", "cpu", "numpy"}
+        hot_targets: List[Tuple[str, ast.AST]] = []
+
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in ("chunked_linear_cross_entropy", "_chunk_ce_sum"):
+                hot_targets.append((node.name, node))
+            elif isinstance(node, ast.ClassDef) and node.name == "ChunkedLinearCrossEntropy":
+                hot_targets.append((node.name, node))
+            elif isinstance(node, ast.ClassDef) and node.name in ("RMSNorm", "UnitRMSNorm"):
+                for item in node.body:
+                    if isinstance(item, ast.FunctionDef) and item.name == "forward":
+                        hot_targets.append((f"{node.name}.forward", item))
+
+        self.assertGreaterEqual(len(hot_targets), 5)
+        violations: List[Tuple[str, str, int]] = []
+        for label, subtree in hot_targets:
+            for sub in ast.walk(subtree):
+                if (
+                    isinstance(sub, ast.Call)
+                    and isinstance(sub.func, ast.Attribute)
+                    and sub.func.attr in forbidden_attrs
+                ):
+                    violations.append((label, f".{sub.func.attr}()", sub.lineno))
+        self.assertEqual(
+            violations,
+            [],
+            f"Forbidden host-sync / graph-break calls found in hot paths: {violations}",
+        )
+
+    def test_bugfix_chunked_ce_zero_dynamo_graph_breaks(self):
+        """Verify torch._dynamo.explain reports graph_break_count == 0 and aot_eager fullgraph compiles cleanly."""
+        import torch._dynamo
+
+        ce = ChunkedLinearCrossEntropy(chunk_size=16, ignore_index=-100)
+        g = torch.Generator().manual_seed(123)
+        h = torch.randn(40, 32, generator=g, requires_grad=True)
+        w = torch.randn(64, 32, generator=g, requires_grad=True)
+        b = torch.randn(64, generator=g, requires_grad=True)
+        t_partial = torch.randint(0, 64, (40,), generator=g)
+        t_partial[::2] = -100
+        t_all_ignored = torch.full((40,), -100, dtype=torch.long)
+
+        for label, targets, bias in (
+            ("partial_no_bias", t_partial, None),
+            ("partial_with_bias", t_partial, b),
+            ("all_ignored", t_all_ignored, b),
+        ):
+            torch._dynamo.reset()
+            exp = torch._dynamo.explain(ce)(h, w, targets, bias)
+            self.assertEqual(
+                exp.graph_break_count,
+                0,
+                f"[{label}] Expected 0 Dynamo graph breaks, got {exp.graph_break_count}: {exp.break_reasons}",
+            )
+            self.assertEqual(exp.graph_count, 1, f"[{label}] Expected single compiled graph")
+
+        # Verify fullgraph=True forward+backward with offline aot_eager backend (no inductor/network)
+        torch._dynamo.reset()
+        compiled_ce = torch.compile(ce, backend="aot_eager", fullgraph=True)
+        for targets in (t_partial, t_all_ignored):
+            h_e = h.detach().clone().requires_grad_(True)
+            w_e = w.detach().clone().requires_grad_(True)
+            b_e = b.detach().clone().requires_grad_(True)
+            loss_e = ce(h_e, w_e, targets, b_e)
+            loss_e.backward()
+
+            h_c = h.detach().clone().requires_grad_(True)
+            w_c = w.detach().clone().requires_grad_(True)
+            b_c = b.detach().clone().requires_grad_(True)
+            loss_c = compiled_ce(h_c, w_c, targets, b_c)
+            loss_c.backward()
+
+            self.assertTrue(torch.isfinite(loss_c).all())
+            self.assertLess(float((loss_e - loss_c).abs().item()), 1e-6)
+            self.assertLess(float((h_e.grad - h_c.grad).abs().max().item()), 1e-6)
+            self.assertLess(float((w_e.grad - w_c.grad).abs().max().item()), 1e-6)
+            self.assertLess(float((b_e.grad - b_c.grad).abs().max().item()), 1e-6)
+
+    def test_bugfix_chunked_ce_exact_parity_and_all_ignored_edge_cases(self):
+        """Verify ChunkedLinearCE loss & grad parity across dtypes, partial/all ignore, and non-divisible chunks."""
+        n_tok, d_model, vocab_size, chunk_size = 53, 32, 97, 16  # 53 % 16 != 0
+        g = torch.Generator().manual_seed(77)
+        h_base = torch.randn(n_tok, d_model, dtype=torch.float64, generator=g)
+        w_base = torch.randn(vocab_size, d_model, dtype=torch.float64, generator=g) * 0.1
+        b_base = torch.randn(vocab_size, dtype=torch.float64, generator=g) * 0.1
+
+        t_std = torch.randint(0, vocab_size, (n_tok,), generator=g)
+        t_partial = t_std.clone()
+        t_partial[::2] = -100
+        # Also make one full interior chunk [16:32] 100% ignored
+        t_partial[16:32] = -100
+        t_all_ignored = torch.full((n_tok,), -100, dtype=torch.long)
+
+        criterion = ChunkedLinearCrossEntropy(chunk_size=chunk_size, ignore_index=-100)
+
+        dtype_tols = (
+            (torch.float64, 1e-12),
+            (torch.float32, 1e-6),
+            (torch.bfloat16, 1e-3),
+        )
+
+        for dt, tol in dtype_tols:
+            for mask_name, targets in (("standard", t_std), ("partial_50pct_and_empty_chunk", t_partial)):
+                for use_bias in (False, True):
+                    with self.subTest(dtype=str(dt), mask=mask_name, bias=use_bias):
+                        h_ref = h_base.to(dt).clone().requires_grad_(True)
+                        w_ref = w_base.to(dt).clone().requires_grad_(True)
+                        b_ref = b_base.to(dt).clone().requires_grad_(True) if use_bias else None
+
+                        logits_ref = torch.nn.functional.linear(h_ref, w_ref, b_ref)
+                        if logits_ref.dtype != torch.float64:
+                            logits_ref = logits_ref.float()
+                        loss_ref = torch.nn.functional.cross_entropy(
+                            logits_ref, targets, ignore_index=-100
+                        )
+                        loss_ref.backward()
+
+                        h_chk = h_base.to(dt).clone().requires_grad_(True)
+                        w_chk = w_base.to(dt).clone().requires_grad_(True)
+                        b_chk = b_base.to(dt).clone().requires_grad_(True) if use_bias else None
+                        loss_chk = criterion(h_chk, w_chk, targets, bias=b_chk)
+                        loss_chk.backward()
+
+                        self.assertTrue(torch.isfinite(loss_chk).all())
+                        self.assertTrue(torch.isfinite(h_chk.grad).all())
+                        self.assertTrue(torch.isfinite(w_chk.grad).all())
+                        self.assertLess(float((loss_ref - loss_chk).abs().item()), tol)
+                        self.assertLess(float((h_ref.grad - h_chk.grad).abs().max().item()), tol)
+                        self.assertLess(float((w_ref.grad - w_chk.grad).abs().max().item()), tol)
+                        if use_bias:
+                            self.assertTrue(torch.isfinite(b_chk.grad).all())
+                            self.assertLess(float((b_ref.grad - b_chk.grad).abs().max().item()), tol)
+
+            # All-ignored edge case (valid_total == 0): exact 0.0 loss & exact 0.0 finite gradients
+            for use_bias in (False, True):
+                with self.subTest(dtype=str(dt), mask="all_ignored", bias=use_bias):
+                    h_z = h_base.to(dt).clone().requires_grad_(True)
+                    w_z = w_base.to(dt).clone().requires_grad_(True)
+                    b_z = b_base.to(dt).clone().requires_grad_(True) if use_bias else None
+                    loss_z = criterion(h_z, w_z, t_all_ignored, bias=b_z)
+                    loss_z.backward()
+
+                    self.assertTrue(torch.isfinite(loss_z).all())
+                    self.assertEqual(float(loss_z.item()), 0.0)
+                    self.assertTrue(torch.isfinite(h_z.grad).all())
+                    self.assertTrue(torch.isfinite(w_z.grad).all())
+                    self.assertTrue(bool((h_z.grad == 0).all().item()))
+                    self.assertTrue(bool((w_z.grad == 0).all().item()))
+                    if use_bias:
+                        self.assertTrue(torch.isfinite(b_z.grad).all())
+                        self.assertTrue(bool((b_z.grad == 0).all().item()))
+
+        # Empty 0-token batch edge case
+        h_empty = torch.empty((0, d_model), dtype=torch.float32, requires_grad=True)
+        w_empty = w_base.to(torch.float32).clone().requires_grad_(True)
+        b_empty = b_base.to(torch.float32).clone().requires_grad_(True)
+        t_empty = torch.empty((0,), dtype=torch.long)
+        loss_empty = chunked_linear_cross_entropy(h_empty, w_empty, t_empty, chunk_size=16, bias=b_empty)
+        loss_empty.backward()
+        self.assertEqual(float(loss_empty.item()), 0.0)
+        self.assertTrue(bool((w_empty.grad == 0).all().item()))
+        self.assertTrue(bool((b_empty.grad == 0).all().item()))
+
+    def test_all_ignored_head_only_backward(self):
+        # A zero built solely from frozen activations would disconnect the head.
+        ce = ChunkedLinearCrossEntropy(chunk_size=4)
+        compiled = torch.compile(ce, backend="aot_eager", fullgraph=True)
+        for n, fn in ((0, ce), (3, ce), (9, ce), (9, compiled)):
+            with self.subTest(tokens=n, compiled=fn is compiled):
+                h = torch.randn(n, 5)
+                w = torch.randn(11, 5, requires_grad=True)
+                b = torch.randn(11, requires_grad=True)
+                loss = fn(h, w, torch.full((n,), -100, dtype=torch.long), b)
+                loss.backward()
+                self.assertEqual(loss.item(), 0.0)
+                self.assertIsNone(h.grad)
+                for p in (w, b):
+                    self.assertIsNotNone(p.grad)
+                    self.assertTrue(torch.equal(p.grad, torch.zeros_like(p)))
+
+    def test_mismatched_target_counts_rejected_before_reduction(self):
+        h, w = torch.randn(2, 5, 3), torch.randn(7, 3)
+        for count in (0, 9, 11, 15):
+            for label in (1, -100):
+                with self.subTest(count=count, label=label):
+                    with self.assertRaisesRegex(ValueError, "one target per hidden row"):
+                        chunked_linear_cross_entropy(h, w, torch.full((count,), label), chunk_size=4)
+
+    def test_markov_split_rejects_impossible_disjoint_validation(self):
+        with self.assertRaisesRegex(ValueError, "disjoint validation"):
+            make_train_val_lm_splits(n_train_batches=1, batch_size=1, seq_len=2, vocab_size=1, seed=5)
+
+    def test_bugfix_val_batch_shared_markov_table_and_disjoint_sequences(self):
+        """Verify train and val batches share ONE Markov transition matrix while keeping sequences disjoint."""
+        vocab_size = 64
+        train_batches, val_batches, table = make_train_val_lm_splits(
+            n_train_batches=24,
+            n_val_batches=4,
+            batch_size=8,
+            seq_len=32,
+            vocab_size=vocab_size,
+            seed=7,
+        )
+
+        # 1. Exact membership: 100% of train AND val transitions obey the shared transition table
+        allowed = [set(table[v].tolist()) for v in range(vocab_size)]
+        for split_name, batches in (("train", train_batches), ("val", val_batches)):
+            total_edges = 0
+            valid_edges = 0
+            for batch in batches:
+                src = batch[:, :-1].reshape(-1).tolist()
+                dst = batch[:, 1:].reshape(-1).tolist()
+                for u, v in zip(src, dst):
+                    total_edges += 1
+                    if v in allowed[u]:
+                        valid_edges += 1
+            self.assertEqual(
+                valid_edges,
+                total_edges,
+                f"[{split_name}] Found transitions outside shared Markov table",
+            )
+
+        # 2. Empirical transition distribution parity (smoothed KL near zero vs independent table)
+        def _empirical_counts(batches: List[torch.Tensor]) -> torch.Tensor:
+            counts = torch.zeros((vocab_size, vocab_size), dtype=torch.float64)
+            for b in batches:
+                src = b[:, :-1].reshape(-1)
+                dst = b[:, 1:].reshape(-1)
+                counts.index_put_((src, dst), torch.ones_like(src, dtype=torch.float64), accumulate=True)
+            return counts
+
+        c_train = _empirical_counts(train_batches)
+        c_val = _empirical_counts(val_batches)
+        # Support overlap: fraction of val transitions that also occurred in train
+        val_total = float(c_val.sum().item())
+        val_in_train_support = float(c_val[c_train > 0].sum().item()) / val_total
+        self.assertGreater(
+            val_in_train_support,
+            0.95,
+            f"Val transitions do not match train Markov support: {val_in_train_support:.4f}",
+        )
+
+        # Contrast with an independent random Markov table (old f1c4582 bug) to prove test sensitivity
+        indep_val = make_synthetic_lm_batches(4, 8, 32, vocab_size, seed=7 * 997 + 99)
+        c_indep = _empirical_counts(indep_val)
+        indep_in_train_support = float(c_indep[c_train > 0].sum().item()) / float(c_indep.sum().item())
+        self.assertLess(indep_in_train_support, 0.25)
+
+        # Smoothed empirical transition KL(P_val || P_train) is small for shared table, large for independent
+        eps = 1e-3
+        p_train = (c_train + eps) / (c_train.sum(dim=-1, keepdim=True) + eps * vocab_size)
+        p_val = (c_val + eps) / (c_val.sum(dim=-1, keepdim=True) + eps * vocab_size)
+        p_indep = (c_indep + eps) / (c_indep.sum(dim=-1, keepdim=True) + eps * vocab_size)
+        kl_shared = float((p_val * (p_val.log() - p_train.log())).sum(dim=-1).mean().item())
+        kl_indep = float((p_indep * (p_indep.log() - p_train.log())).sum(dim=-1).mean().item())
+        self.assertLess(kl_shared, 0.35, f"Shared-table empirical KL too high: {kl_shared:.4f}")
+        self.assertGreater(kl_indep, 3.0, f"Independent-table KL unexpectedly low: {kl_indep:.4f}")
+
+        # 3. Strict sequence disjointness (zero identical train/val windows)
+        train_windows = {tuple(row.tolist()) for b in train_batches for row in b}
+        val_windows = {tuple(row.tolist()) for b in val_batches for row in b}
+        self.assertEqual(len(val_windows), sum(len(batch) for batch in val_batches))
+        self.assertTrue(
+            train_windows.isdisjoint(val_windows),
+            f"Found leaked identical sequences between train and val: {len(train_windows & val_windows)}",
+        )
+
+    def test_bugfix_converged_val_nll_decreases_with_train_loss(self):
+        """Fast CPU convergence smoke test: val_nll decreases alongside train_loss and matches across CE arms."""
+        common_kwargs = dict(
+            seeds=[0],
+            batch_size=8,
+            seq_len=32,
+            vocab_size=64,
+            d_model=64,
+            n_heads=4,
+            d_ff=128,
+            n_layers=2,
+            chunk_size=32,
+            use_compile=False,
+            force_cpu=True,
+            out_path=None,
+            warmup_steps=1,
+        )
+        res_init = run_converged_benchmark(steps=1, **common_kwargs)
+        res_conv = run_converged_benchmark(steps=300, **common_kwargs)
+
+        self.assertEqual(
+            res_conv["meta"]["val_split_policy"], "shared_markov_table_disjoint_sequences"
+        )
+        init_base = res_init["per_seed"][0]["arms"]["baseline_eager"]
+        conv_base = res_conv["per_seed"][0]["arms"]["baseline_eager"]
+        conv_chk = res_conv["per_seed"][0]["arms"]["chunked_ce_lossless"]
+
+        # Both train_loss and val_nll must decrease sharply (never diverge to ~34-37)
+        self.assertLess(conv_base["final_train_loss"], 3.0)
+        self.assertLess(conv_base["val_nll"], 3.0)
+        self.assertLess(conv_base["val_nll"], init_base["val_nll"] * 0.1)
+        self.assertLess(abs(conv_base["val_nll"] - conv_base["final_train_loss"]), 1.0)
+
+        # Dense CE and ChunkedLinearCE must remain numerically consistent
+        self.assertAlmostEqual(conv_base["final_train_loss"], conv_chk["final_train_loss"], places=3)
+        self.assertAlmostEqual(conv_base["val_nll"], conv_chk["val_nll"], places=3)
+        self.assertLess(conv_chk["fold_val_nll_delta"], 1e-4)
 
 
 if __name__ == "__main__":
