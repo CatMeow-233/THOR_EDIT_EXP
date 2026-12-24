@@ -115,6 +115,42 @@ class TestLaunchScript5090(unittest.TestCase):
         self.assertEqual(os.path.realpath(env["PYTHONPATH"].split(os.pathsep)[0]), os.path.realpath(REPO_ROOT))
         self.assertTrue(os.path.isdir(os.path.join(self.env["OUT_ROOT"], "proj", "exp", "checkpoints")))
 
+    def test_relative_paths_resolved_from_caller(self):
+        # The script cds to the repository root; relative paths must still mean the caller's directory.
+        work = os.path.join(self.tmp, "work")
+        os.makedirs(os.path.join(work, "model"))
+        self.env.update({"OUT_ROOT": "outs", "TRAIN_FILES": "./d/train.parquet",
+                         "VAL_FILES": "[/d/a.parquet,/d/b.parquet]", "MODEL_PATH": "model"})
+        r = subprocess.run(["bash", str(SCRIPT), "proj", "exp"], env=self.env, cwd=work,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ov = self._overrides()
+        self.assertIn("trainer.default_local_dir=" + os.path.join(work, "outs", "proj", "exp", "checkpoints"), ov)
+        self.assertIn("+trainer.samples_save_path=" + os.path.join(work, "outs", "proj", "exp", "rollout"), ov)
+        self.assertIn("data.train_files=" + os.path.join(work, "d", "train.parquet"), ov)
+        self.assertIn("data.val_files=[/d/a.parquet,/d/b.parquet]", ov)  # Hydra list left as given
+        self.assertIn("actor_rollout_ref.model.path=" + os.path.join(work, "model"), ov)
+        self.assertTrue(os.path.isdir(os.path.join(work, "outs", "proj", "exp", "checkpoints")))
+        self.assertFalse(os.path.exists(REPO_ROOT / "outs"))
+        # a relative MODEL_PATH that does not exist is a hub id and stays as given
+        self.env["MODEL_PATH"] = "Qwen/Qwen2.5-Math-1.5B"
+        r = subprocess.run(["bash", str(SCRIPT), "proj", "exp"], env=self.env, cwd=work,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("actor_rollout_ref.model.path=Qwen/Qwen2.5-Math-1.5B", self._overrides())
+
+    def test_smoke_round_size(self):
+        # The runbook's smoke run: UPDATE_STEPS_PER_ROUND=1 GROUP_NUM=4 -> 128 prompts x 4 samples.
+        self.env.update({"UPDATE_STEPS_PER_ROUND": "1", "GROUP_NUM": "4"})
+        r = self._run("proj", "exp", "trainer.total_training_steps=1", "trainer.test_freq=-1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ov = self._overrides()
+        self.assertIn("data.train_batch_size=128", ov)
+        self.assertIn("+data.gen_batch_size=128", ov)
+        self.assertIn("actor_rollout_ref.rollout.n=4", ov)
+        self.assertIn("+actor_rollout_ref.actor.update_steps_per_round=1", ov)
+        self.assertEqual(ov[-2:], ["trainer.total_training_steps=1", "trainer.test_freq=-1"])
+
     @unittest.skipUnless(_has("hydra") and _has("omegaconf"), "needs hydra-core and omegaconf")
     def test_overrides_compose_with_hydra(self):
         from hydra import compose, initialize_config_dir
@@ -129,6 +165,11 @@ class TestLaunchScript5090(unittest.TestCase):
             self.assertIs(cfg.actor_rollout_ref.actor.fused_logprob.enable, True)
             self.assertEqual(cfg.trainer.samples_save_path,
                              os.path.join(self.env["OUT_ROOT"], "proj", "exp", "rollout"))
+            # the runbook's smoke-run overrides (keys exist in the yaml, no '+')
+            cfg = compose(config_name="ppo_trainer",
+                          overrides=self._overrides() + ["trainer.total_training_steps=1", "trainer.test_freq=-1"])
+            self.assertEqual(cfg.trainer.total_training_steps, 1)
+            self.assertEqual(cfg.trainer.test_freq, -1)
             # the ref policy key exists in the yaml, so no '+' is needed
             cfg = compose(config_name="ppo_trainer", overrides=["actor_rollout_ref.ref.fused_logprob.enable=True"])
             self.assertIs(cfg.actor_rollout_ref.ref.fused_logprob.enable, True)

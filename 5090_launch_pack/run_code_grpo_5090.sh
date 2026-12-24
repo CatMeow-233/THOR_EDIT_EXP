@@ -5,7 +5,8 @@
 # NOT RUN ON AN RTX 5090. Every memory figure below is a calculation (LAUNCH_5090.md 4.5.3),
 # not a measurement.
 #
-# Usage (from anywhere; the script changes to the repository root):
+# Usage (from anywhere; relative paths are taken from the calling directory, then the script
+# changes to the repository root):
 #   MODEL_PATH=/path/to/hf_model TRAIN_FILES=/path/train.parquet VAL_FILES=/path/val.parquet \
 #   OUT_ROOT=/path/to/outputs bash 5090_launch_pack/run_code_grpo_5090.sh <project_name> <experiment_name> \
 #       [extra Hydra overrides, appended last]
@@ -43,6 +44,21 @@ shift 2
 : "${TRAIN_FILES:?set TRAIN_FILES to the training parquet}"
 : "${VAL_FILES:?set VAL_FILES to the validation parquet}"
 : "${OUT_ROOT:?set OUT_ROOT to a directory for checkpoints and rollouts}"
+
+# The script changes to the repository root below, so relative paths are resolved against the
+# caller's directory first (a relative OUT_ROOT would otherwise land inside the checkout).
+# Left unchanged: absolute paths, Hydra lists ("[a,b]") and URLs ("hdfs://..."). A relative
+# MODEL_PATH that does not exist here is left unchanged too (taken as a HuggingFace hub id).
+abs_path() {
+    case "$1" in
+        /* | \[* | *://*) printf '%s' "$1" ;;
+        *) printf '%s/%s' "$PWD" "${1#./}" ;;
+    esac
+}
+OUT_ROOT=$(abs_path "$OUT_ROOT")
+TRAIN_FILES=$(abs_path "$TRAIN_FILES")
+VAL_FILES=$(abs_path "$VAL_FILES")
+if [ -e "$MODEL_PATH" ]; then MODEL_PATH=$(abs_path "$MODEL_PATH"); fi
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$REPO_ROOT"

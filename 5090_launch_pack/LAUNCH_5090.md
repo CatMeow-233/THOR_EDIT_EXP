@@ -77,7 +77,7 @@ Engine: vLLM 0.9.2 starts the V1 engine by default, but `verl/workers/sharding_m
    - **必做动作**：5090 上机第一步必须在真实训练环境中执行 `python3 -B -m unittest discover -s tests/thor_fixes -v`，确认 37/37 全绿（若缺 `math_verify` 或版本不兼容，该测试会明确失败，不会静默跳过）。
 2. **`math_verify` 的 `SIGALRM` 超时在 Ray 多线程 / Worker 进程中的行为**：
    - `math_verify` 的解析超时依赖 `SIGALRM`，仅在进程主线程生效；若在非主线程调用，`0.7.0` 的 `parse()` 会吞掉异常并每次返回 `[]`，导致判定器静默退化为纯字符串比对。
-   - **必做动作**：目前尚未在 5090 的真实 Ray worker 进程中端到端实测；在 `run_code_grpo.sh` smoke run 启动后，务必抽查包含根号或分数（如 `\frac{1}{2}` 对 `0.5`、`2\sqrt{3}` 对 `\sqrt{12}`）的正确答案是否正常获得 `1.0` 奖励。
+   - **必做动作**：目前尚未在 5090 的真实 Ray worker 进程中端到端实测；在 `run_code_grpo_5090.sh` smoke run（Step 4）启动后，务必抽查包含根号或分数（如 `\frac{1}{2}` 对 `0.5`、`2\sqrt{3}` 对 `\sqrt{12}`）的正确答案是否正常获得 `1.0` 奖励。
 
 ### 已知边界（按 Owner 决策延后至发射后轮次）
 
@@ -147,8 +147,14 @@ MODEL_PATH=/path/to/Qwen2.5-Math-1.5B-sized-checkpoint \
 TRAIN_FILES=/path/to/code_rl_train.parquet \
 VAL_FILES=/path/to/aime24_25_amc.parquet \
 OUT_ROOT=/path/to/outputs \
-bash 5090_launch_pack/run_code_grpo_5090.sh thor5090 smoke1 trainer.total_epochs=1
+UPDATE_STEPS_PER_ROUND=1 GROUP_NUM=4 \
+bash 5090_launch_pack/run_code_grpo_5090.sh thor5090 smoke1 \
+    trainer.total_training_steps=1 trainer.test_freq=-1
 ```
+
+This is a smoke run: one training step of 128 prompts x 4 samples (512 multi-turn rollouts of up to 3200 response tokens each). With `filter_groups` on, groups whose 4 samples all get the same reward are dropped and the trainer keeps generating further 128-prompt batches until 128 prompts survive, so the step can need more than one generation batch. `trainer.total_training_steps=1` stops after one step (`ray_trainer.py` checks `global_steps >= total_training_steps` after each step, `global_steps` starting at 1); `trainer.test_freq=-1` skips the per-step validation, but the trainer still runs one validation pass over `VAL_FILES` at the end and saves one checkpoint. `trainer.resume_mode=auto` resumes from an existing checkpoint, so give every smoke run a new experiment name. Relative `MODEL_PATH`, `TRAIN_FILES`, `VAL_FILES` and `OUT_ROOT` are taken from the directory you call the script from (`test_relative_paths_resolved_from_caller`).
+
+Without the two variables and the two overrides, one step is the cluster round: `UPDATE_STEPS_PER_ROUND=40` gives `train_batch_size = gen_batch_size = 128 x 40 = 5120` prompts, x `GROUP_NUM=16` = 81,920 rollouts per step, with a validation pass after every step and `len(dataset) / 5120` steps per epoch. How long either takes on the card: to be measured on the RTX 5090.
 
 What it changes against the cluster script (all else, including the GRPO hyper-parameters and the batch sizes, is the same; `UPDATE_STEPS_PER_ROUND` and `GROUP_NUM` can lower the round size for a smoke run):
 
@@ -160,7 +166,7 @@ What it changes against the cluster script (all else, including the GRPO hyper-p
 - `actor.fused_logprob.enable=True` and `actor.entropy_no_grad_if_coeff_zero=True` (the cluster script's `entropy_coeff` is 0). `FUSED_LOGPROB=False` gives the stock head path.
 - A 7B model does not fit (4.5, "What this does not change").
 
-Composed with Hydra 1.3.2 against `ppo_trainer.yaml` on the CPU host (`test_overrides_compose_with_hydra`). **Not run on an RTX 5090**; the first run should be a smoke run with `trainer.total_epochs=1` and the 4.5.4 checks.
+Composed with Hydra 1.3.2 against `ppo_trainer.yaml` on the CPU host (`test_overrides_compose_with_hydra`). **Not run on an RTX 5090**; the first run should be the smoke run above (`UPDATE_STEPS_PER_ROUND=1 GROUP_NUM=4`, `trainer.total_training_steps=1 trainer.test_freq=-1`; `test_smoke_round_size`) and the 4.5.4 checks.
 
 ### Step 5: Fast High-Concurrency Evaluation (`5090_launch_pack/thor_fast_eval/`)
 
