@@ -78,6 +78,55 @@ class TestFusedForwardMicroBatch(unittest.TestCase):
     def test_rmpad_lora_head(self):
         self._compare(lora=True)
 
+    def test_custom_linear_forward_and_adapter_gradients(self):
+        import torch
+        from torch import nn
+
+        class AdaptedLinear(nn.Linear):
+            def __init__(self):
+                super().__init__(16, 64, bias=False)
+                self.adapter = nn.Sequential(nn.Linear(16, 3, bias=False), nn.Linear(3, 64, bias=False))
+                self.weight.requires_grad_(False)
+
+            def forward(self, x):
+                return super().forward(x) + self.adapter(x)
+
+        model = H.tiny_lm(dtype=torch.float64)
+        model.lm_head = AdaptedLinear().double()
+        mb = H.micro_batch()
+        stock = H.make_actor(model)
+        fused = H.make_actor(model, fused=dict(chunk_size=4))
+        for rmpad in (True, False):
+            with self.subTest(remove_padding=rmpad):
+                stock.use_remove_padding = fused.use_remove_padding = rmpad
+                es, ls, gs = _run(stock, model, mb, 0.7)
+                ef, lf, gf = _run(fused, model, mb, 0.7)
+                self.assertLess(_maxdiff(ls, lf), TOL)
+                self.assertLess(_maxdiff(es, ef), TOL)
+                self.assertEqual(set(gs), set(gf))
+                for name in gs:
+                    self.assertLess(_maxdiff(gs[name], gf[name]), TOL, name)
+                for i in (0, 1):
+                    self.assertGreater(gf[f"lm_head.adapter.{i}.weight"].abs().max().item(), 0)
+                self.assertNotIn("forward", model.lm_head.__dict__)
+
+    def test_instance_forward_override_is_used_and_restored(self):
+        import torch
+        model = H.tiny_lm(dtype=torch.float64)
+        head = model.lm_head
+        original = head.forward
+
+        def scaled(x):
+            return 2 * original(x)
+
+        head.forward = scaled
+        mb = H.micro_batch()
+        with torch.no_grad():
+            ref = H.make_actor(model)._forward_micro_batch(mb, 1.0)[1]
+            got = H.make_actor(model, fused=dict(chunk_size=3))._forward_micro_batch(mb, 1.0)[1]
+        self.assertLess(_maxdiff(ref, got), TOL)
+        self.assertIs(head.forward, scaled)
+
     def test_padded_layout(self):
         for tied in (False, True):
             with self.subTest(tied=tied):
@@ -149,12 +198,19 @@ class TestTorchCompile(unittest.TestCase):
 
     def test_fused_forward_under_dynamo(self):
         """The whole fused _forward_micro_batch under torch.compile (aot_eager)."""
+        self._compare_compiled(dict(chunk_size=4))
+
+    def test_compiled_fused_forward_without_optional_keys(self):
+        """Dynamo 2.6 must also accept enable=True with both optional keys absent."""
+        self._compare_compiled({})
+
+    def _compare_compiled(self, config):
         import torch
         model = H.tiny_lm(dtype=torch.float64)
         mb = H.micro_batch()
-        fused = H.make_actor(model, fused=dict(chunk_size=4))
+        fused = H.make_actor(model, fused=config)
         ef, lf, gf = _run(fused, model, mb, 0.7)
-        compiled = H.make_actor(model, fused=dict(chunk_size=4))
+        compiled = H.make_actor(model, fused=config)
         compiled._forward_micro_batch = torch.compile(compiled._forward_micro_batch, backend="aot_eager")
         ec, lc, gc = _run(compiled, model, mb, 0.7)
         self.assertLess(_maxdiff(lf, lc), TOL)

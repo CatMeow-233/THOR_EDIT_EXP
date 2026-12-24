@@ -431,7 +431,9 @@ def patched_lm_head(model: nn.Module, spec: FusedLogprobSpec):
     head = _find_head(model)
     saved = head.__dict__.get('forward', _MISSING)
     original_forward = head.forward
-    is_linear = isinstance(head, nn.Linear)
+    # Only a stock Linear is equivalent to a raw weight/bias projection. A
+    # subclass or a per-instance forward can apply adapters or quantization.
+    is_linear = type(head) is nn.Linear and saved is _MISSING
 
     def fused_forward(hidden_states):
         d = hidden_states.shape[-1]
