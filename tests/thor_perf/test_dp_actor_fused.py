@@ -229,6 +229,99 @@ class TestUlyssesSimulated(unittest.TestCase):
                     self.assertLess(_maxdiff(l, l1), TOL)
                     self.assertLess(_maxdiff(e, e1), TOL)
 
+    def _sp_grad_run(self, fused, sp, mb, lora=False, T=0.8):
+        """Backward rank by rank: the gather returns the other ranks' outputs detached and this
+        rank's own output live, so each rank's backward sees exactly the local slice of the
+        output gradient (what the Ulysses Gather backward returns). Parameter gradients are
+        summed over the ranks and compared with one unsharded stock pass."""
+        import torch
+        ul = H.load("verl.utils.ulysses")
+        mod = H.dp_actor()
+        model = H.tiny_lm(dtype=torch.float64, lora_head=lora)
+        actor = H.make_actor(model, fused=fused, sp=sp)
+        saved = (ul.dist, ul._ULYSSES_SEQUENCE_PARALLEL_GROUP, mod.gather_outpus_and_unpad)
+        locals_ = {}
+        keeps = {}
+
+        class FakeDist:
+            rank = 0
+
+            @staticmethod
+            def get_world_size(group=None):
+                return sp
+
+            @staticmethod
+            def get_rank(group=None):
+                return FakeDist.rank
+
+        def capture(x, gather_dim, unpad_dim=None, padding_size=0, **kw):
+            locals_.setdefault(FakeDist.rank, []).append(x.detach())
+            return x.new_zeros(x.shape[0] * sp - padding_size)
+
+        def loss_of(ent, lp):
+            g = torch.Generator().manual_seed(11)
+            wlp = torch.randn(lp.shape, generator=g, dtype=lp.dtype)
+            return (lp * wlp).sum() + 0.3 * ent.sum()
+
+        try:
+            ul.dist = FakeDist
+            ul._ULYSSES_SEQUENCE_PARALLEL_GROUP = object()
+            mod.gather_outpus_and_unpad = capture
+            for r in range(sp):
+                FakeDist.rank = r
+                with torch.no_grad():
+                    actor._forward_micro_batch(dict(mb), temperature=T)
+            calls = {}
+
+            def gather(x, gather_dim, unpad_dim=None, padding_size=0, **kw):
+                k = calls.get(FakeDist.rank, 0)
+                calls[FakeDist.rank] = k + 1
+                parts = [x if r == FakeDist.rank else locals_[r][k] for r in range(sp)]
+                if k == 0:
+                    keeps[FakeDist.rank] = bool(x.requires_grad)
+                full = torch.cat(parts, dim=0)
+                return full[:full.shape[0] - padding_size] if padding_size else full
+
+            mod.gather_outpus_and_unpad = gather
+            model.zero_grad(set_to_none=True)
+            for r in range(sp):
+                FakeDist.rank = r
+                ent, lp = actor._forward_micro_batch(dict(mb), temperature=T, calc_entropy=True, entropy_grad=True)
+                loss_of(ent, lp).backward()
+            grads = {n: p.grad.clone() for n, p in model.named_parameters() if p.grad is not None}
+        finally:
+            ul.dist, ul._ULYSSES_SEQUENCE_PARALLEL_GROUP, mod.gather_outpus_and_unpad = saved
+        model.zero_grad(set_to_none=True)
+        ref_actor = H.make_actor(model, fused=None, sp=1)
+        ent1, lp1 = ref_actor._forward_micro_batch(dict(mb), temperature=T, calc_entropy=True, entropy_grad=True)
+        loss_of(ent1, lp1).backward()
+        ref = {n: p.grad.clone() for n, p in model.named_parameters() if p.grad is not None}
+        return grads, ref, keeps
+
+    def _all_prompt_rank_batch(self):
+        # one unpadded sample of 15 tokens, 3 response positions at the end: at SP 2 and 3
+        # the first rank's slice holds prompt tokens only, so it keeps zero rows.
+        import torch
+        g = torch.Generator().manual_seed(5)
+        seqlen, resp = 15, 3
+        ids = torch.randint(1, 64, (1, seqlen), generator=g)
+        return {"input_ids": ids, "attention_mask": torch.ones(1, seqlen, dtype=torch.long),
+                "position_ids": torch.arange(seqlen).unsqueeze(0), "responses": ids[:, -resp:]}
+
+    def test_sp_2_and_3_gradients(self):
+        for sp in (2, 3):
+            for lora in (False, True):
+                for name, mb in (("mixed", H.micro_batch(batch=3, prompt_len=5, resp_len=7)),
+                                 ("all_prompt_rank", self._all_prompt_rank_batch())):
+                    for fused in (None, dict(chunk_size=3)):
+                        with self.subTest(sp=sp, lora=lora, batch=name, fused=fused is not None):
+                            grads, ref, keeps = self._sp_grad_run(fused, sp, mb, lora=lora)
+                            self.assertEqual(set(grads), set(ref))
+                            self.assertTrue(all(keeps.values()), keeps)  # every rank's output carries grad
+                            for k in ref:
+                                self.assertLess(_maxdiff(grads[k], ref[k]) / max(1.0, ref[k].abs().max().item()),
+                                                TOL, k)
+
 
 if __name__ == "__main__":
     unittest.main()

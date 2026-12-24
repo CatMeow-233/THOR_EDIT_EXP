@@ -35,6 +35,9 @@ positions), in chunks of ``chunk_size`` rows:
   with FP32 accumulation). The FP32 buffer takes the chunk's ``dz`` rounded to
   the compute dtype, as the stock backward sees it, and rounds to the weight
   dtype once at the end. ``accum_dtype='weight'`` keeps a 16-bit buffer.
+  On CUDA the FP32-buffer GEMM runs with TF32 allowed: its operands hold 16-bit
+  values, which TF32 represents exactly, so it can use tensor cores without
+  changing the products (``_tf32_for_exact_16bit_operands``).
 
 The head module itself is patched for the duration of one model forward
 (``patched_lm_head``), so the weight is read inside the model's (and FSDP's)
@@ -112,6 +115,35 @@ def _chunk_logits(h_c, w_c, b_c, temperature):
     if temperature != 1.0:
         z.div_(temperature)
     return z
+
+
+@contextlib.contextmanager
+def _tf32_for_exact_16bit_operands(dw: torch.Tensor, compute_dtype: torch.dtype):
+    """Allow TF32 for the FP32 dW GEMM whose operands hold 16-bit values.
+
+    In the FP32-buffer mode both GEMM operands are BF16/FP16 values stored in FP32
+    (``dz`` rounded to the compute dtype, ``h_c`` in the compute dtype). TF32 keeps
+    8 exponent and 10 mantissa bits, so these values are exact in TF32 and the
+    products are the same as in an FP32 SIMT GEMM; accumulation stays FP32. Only the
+    summation order can differ. Without this, ``allow_tf32`` (default False) makes
+    cuBLAS run the GEMM without tensor cores. CUDA only, restored afterwards, and
+    skipped while torch.compile traces (the flag is process-wide state).
+    """
+    use = (dw.is_cuda and dw.dtype == torch.float32 and compute_dtype in _HALF_DTYPES)
+    if use:
+        try:
+            use = not torch.compiler.is_compiling()
+        except AttributeError:
+            pass
+    if not use:
+        yield
+        return
+    prev = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = True
+    try:
+        yield
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = prev
 
 
 class _ChunkedLinearLogprob(torch.autograd.Function):
@@ -207,12 +239,13 @@ class _ChunkedLinearLogprob(torch.autograd.Function):
                     else:
                         # round dz to the compute dtype in place (as the stock backward
                         # sees it), then accumulate in the buffer dtype: no extra [c, V]
-                        if dz.dtype == dw.dtype:
-                            if dz_c.dtype != dz.dtype:
-                                dz.copy_(dz_c)
-                            dw.addmm_(dz.t(), h_c.to(dw.dtype))
-                        else:
-                            dw.addmm_(dz_c.t().to(dw.dtype), h_c.to(dw.dtype))
+                        with _tf32_for_exact_16bit_operands(dw, cdt):
+                            if dz.dtype == dw.dtype:
+                                if dz_c.dtype != dz.dtype:
+                                    dz.copy_(dz_c)
+                                dw.addmm_(dz.t(), h_c.to(dw.dtype))
+                            else:
+                                dw.addmm_(dz_c.t().to(dw.dtype), h_c.to(dw.dtype))
                 del dz, dz_c
             if dh is not None:
                 dh = dh.to(hidden.dtype)
@@ -295,6 +328,16 @@ def chunked_module_logprob(head_forward,
         if compute_entropy:
             ents.append(en if entropy_grad else en.detach())
     if n == 0:
+        if grad_on:
+            # Run the head on the empty chunk, so the (empty) output stays connected to
+            # hidden and to the head parameters, as the nn.Linear path does (zero dW). A
+            # detached result would leave this rank's loss without a grad_fn (Ulysses: a
+            # rank whose slice holds only prompt tokens), and a head parameter without a
+            # gradient on one rank skips FSDP's reduce-scatter there.
+            lp, en = _module_chunk(head_forward, temperature, compute_entropy, hidden[0:0], labels[0:0])
+            if compute_entropy and not entropy_grad:
+                en = en.detach()
+            return lp, en
         dt = _acc_dtype(hidden.dtype)
         empty = hidden.new_zeros(0, dtype=dt)
         return empty, (empty if compute_entropy else None)

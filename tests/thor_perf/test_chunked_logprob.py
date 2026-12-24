@@ -118,6 +118,76 @@ class TestChunkedLinearLogprob(unittest.TestCase):
         lp.sum().backward()
         self.assertEqual(float(W.grad.abs().sum()), 0.0)
 
+    def test_module_path_empty_selection_stays_connected(self):
+        # Ulysses: a rank whose slice holds only prompt tokens keeps zero rows. The module-head
+        # result must still carry autograd history to hidden and to the head parameters.
+        import torch
+        from torch import nn
+
+        class LoraHead(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.base = nn.Linear(8, 20, bias=False).double()
+                self.a = nn.Linear(8, 2, bias=False).double()
+                self.b = nn.Linear(2, 20, bias=False).double()
+
+            def forward(self, x):
+                return self.base(x) + self.b(self.a(x))
+
+        head = LoraHead()
+        h = torch.randn(0, 8, dtype=torch.float64, requires_grad=True)
+        y = torch.zeros(0, dtype=torch.long)
+        for ent_grad in (False, True):
+            with self.subTest(ent_grad=ent_grad):
+                head.zero_grad(set_to_none=True)
+                h.grad = None
+                lp, ent = self.cl.chunked_module_logprob(head.forward, h, y, 1.0, 4, True, ent_grad)
+                self.assertEqual(lp.shape, (0,))
+                self.assertTrue(lp.requires_grad)
+                self.assertEqual(ent.requires_grad, ent_grad)
+                (lp.sum() + (ent.sum() if ent_grad else 0.0)).backward()
+                for p in head.parameters():
+                    self.assertIsNotNone(p.grad)
+                    self.assertEqual(float(p.grad.abs().sum()), 0.0)
+        with torch.no_grad():
+            lp, ent = self.cl.chunked_module_logprob(head.forward, h, y, 1.0, 4, True, False)
+        self.assertEqual((lp.shape, ent.shape), ((0,), (0,)))
+
+    def test_tf32_only_around_fp32_buffer_gemm_on_cuda(self):
+        import types
+        import torch
+        cl = self.cl
+        prev = torch.backends.cuda.matmul.allow_tf32
+        try:
+            torch.backends.cuda.matmul.allow_tf32 = False
+            cuda_fp32 = types.SimpleNamespace(is_cuda=True, dtype=torch.float32)
+            for dw, cdt, expect in ((cuda_fp32, torch.bfloat16, True), (cuda_fp32, torch.float16, True),
+                                    (cuda_fp32, torch.float32, False),
+                                    (types.SimpleNamespace(is_cuda=False, dtype=torch.float32), torch.bfloat16, False),
+                                    (types.SimpleNamespace(is_cuda=True, dtype=torch.bfloat16), torch.bfloat16, False)):
+                with self.subTest(dw=dw, cdt=cdt):
+                    with cl._tf32_for_exact_16bit_operands(dw, cdt):
+                        self.assertIs(torch.backends.cuda.matmul.allow_tf32, expect)
+                    self.assertIs(torch.backends.cuda.matmul.allow_tf32, False)
+            with self.assertRaises(RuntimeError):
+                with cl._tf32_for_exact_16bit_operands(cuda_fp32, torch.bfloat16):
+                    raise RuntimeError("x")
+            self.assertIs(torch.backends.cuda.matmul.allow_tf32, False)
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = prev
+
+    def test_16bit_values_are_exact_in_tf32(self):
+        # TF32 keeps the FP32 exponent and 10 mantissa bits: rounding an FP32 that holds a
+        # BF16 or FP16 value to TF32 (round to nearest even on the 13 dropped bits) changes nothing.
+        import torch
+        g = torch.Generator().manual_seed(0)
+        for dt in (torch.bfloat16, torch.float16):
+            x = (torch.randn(1 << 16, generator=g) * 30).to(dt).float()
+            x = torch.cat([x, torch.tensor([6.0e-8, -6.0e-8, 65504.0], dtype=dt).float()])
+            bits = x.view(torch.int32)
+            low = bits & 0x1FFF
+            self.assertEqual(int((low != 0).sum()), 0, dt)
+
     def test_frozen_head_gets_no_weight_grad(self):
         import torch
         h, W, b, y = _leaves(20, 8, 30, False, torch.float64)

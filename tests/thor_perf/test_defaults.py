@@ -104,6 +104,12 @@ class TestYamlDefaults(unittest.TestCase):
         self.assertEqual(f["chunk_size"], 1024)
         self.assertIn(f["dw_accum_dtype"], (None, "auto"))  # FP32 dW buffer for a BF16 head
 
+    def test_ref_fused_key_exists_and_is_off(self):
+        # the ref worker reads ref.fused_logprob; the key must exist so that it can be set without '+'
+        f = self.y["actor_rollout_ref"]["ref"]["fused_logprob"]
+        self.assertEqual((f["enable"], f["chunk_size"]), (False, 1024))
+        self.assertIn(f["dw_accum_dtype"], (None, "auto"))
+
 
 @unittest.skipUnless(H.has_module("torch"), "needs torch (CPU)")
 class TestActorFromYaml(unittest.TestCase):

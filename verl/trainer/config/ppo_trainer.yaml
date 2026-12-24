@@ -71,6 +71,11 @@ actor_rollout_ref:
     log_prob_use_dynamic_bsz: ${actor_rollout_ref.actor.use_dynamic_bsz}
     log_prob_max_token_len_per_gpu: ${actor_rollout_ref.actor.ppo_max_token_len_per_gpu}
     ulysses_sequence_parallel_size: ${actor_rollout_ref.actor.ulysses_sequence_parallel_size} # sp size
+    # same switch as actor.fused_logprob, for the ref log-prob pass (only used when a ref policy exists)
+    fused_logprob:
+      enable: False
+      chunk_size: 1024
+      dw_accum_dtype: auto
   rollout:
     num_llm_calls_available: 3
     name: vllm

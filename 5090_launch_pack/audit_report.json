@@ -190,6 +190,25 @@
       "test_runs_and_parity_above": "unchanged Mac results from before this change",
       "review_fixes": "Same change, after review: FP32 dW buffer by default for BF16/FP16 heads (dw_accum_dtype: auto; the BF16 buffer had an error growing with tokens/chunk_size); model-type allow-list for the patched head; installed-vLLM wake_up(tags) check in a separate interpreter; reward-reuse test on the real DataProto/_balance_batch/NaiveRewardManager rows; tests of the yaml defaults, the trainer kwarg, the worker offload hook and div_ at T=1.0; LAUNCH 4.5.3 calculation for 1.5B corrected (V3 is necessary but not sufficient at the 49152-token cap)",
       "hashed": "every file listed in 'files' is in file_sha256"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "Review fixes: sm_120 training environment (requirements_5090.txt: torch 2.7.0+cu128, vLLM 0.9.2 on V0, flash-attn 2.8.3; requirements.txt has no sm_120 code), single-GPU launch script run_code_grpo_5090.sh, runbook corrections (deployed commit instead of the 043b41b branch, Hydra accepts +trainer.samples_save_path, FLOP threshold for the 1.5B check model, SP gradients), ref.fused_logprob key in the yaml, module-head path keeps autograd history on an empty slice, TF32 allowed for the FP32-accumulated dW GEMM on CUDA (exact operands), wall-clock throughput floor in test_thor_fast_eval made opt-in",
+      "files": [
+        "5090_launch_pack/LAUNCH_5090.md",
+        "5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py",
+        "tests/thor_perf/test_chunked_logprob.py",
+        "tests/thor_perf/test_defaults.py",
+        "tests/thor_perf/test_dp_actor_fused.py",
+        "verl/trainer/config/ppo_trainer.yaml",
+        "verl/utils/chunked_logprob.py",
+        "5090_launch_pack/requirements_5090.txt",
+        "5090_launch_pack/run_code_grpo_5090.sh",
+        "5090_launch_pack/test_5090_launch_script.py"
+      ],
+      "regression_test": "test_5090_launch_script.py; test_chunked_logprob (test_module_path_empty_selection_stays_connected, test_tf32_only_around_fp32_buffer_gemm_on_cuda, test_16bit_values_are_exact_in_tf32); test_dp_actor_fused.TestUlyssesSimulated.test_sp_2_and_3_gradients; test_defaults.test_ref_fused_key_exists_and_is_off",
+      "verified_on": "Linux CPU, torch 2.11.0+cpu (tests/thor_perf 57 tests one file at a time: 56 pass, 1 skipped; test_5090_pack.py 23 OK; test_thor_fast_eval.py 15 OK; test_5090_launch_script.py 6 OK with hydra-core 1.3.2); wheel contents read with cuobjdump and package metadata from PyPI and download.pytorch.org; nothing installed into a training environment and nothing run on the RTX 5090",
+      "hashed": "every file listed in 'files' is in file_sha256"
     }
   ],
   "file_sha256": {
@@ -199,7 +218,7 @@
     "verl/workers/rollout/vllm_rollout/vllm_rollout_spmd.py": "fecfba458857734139f78d147bd2b4b859c0ce667b8100e2d00f6b63145e5416",
     "verl/utils/reward_score/math_verifier.py": "96dd6ef770ecf732c4cf7481fc45ab595ea17cf5f9c808be0b6f6fc54c989640",
     "inference/math_verifier.py": "2211c4d50067c1e2de0f5137120b3f80496f2cf792b6f8e379ffe5af6dcccaa7",
-    "5090_launch_pack/LAUNCH_5090.md": "9c1042c68cd1074d87caa3317f819f88b4b7737082651d46679a437857ae282a",
+    "5090_launch_pack/LAUNCH_5090.md": "abd72136884804ba6d83d1532d372c5b667980b7a7949c17e0279f33b634189e",
     "5090_launch_pack/QUARANTINED_CLAIMS.md": "e12a3d9fe9eef99874c7a54aaed86ca4991bfb84d752e8a34c1adc05c7e7867d",
     "5090_launch_pack/speed_modules.py": "3b1082402c53cec2c5dffb94870f1600b0d3028f65d00276e49f3d6dee079f7f",
     "5090_launch_pack/run_5090_llm_speed_converged.py": "ac471ee35f9deff1a2f7166a6ff21fcc79d5f54949d1aae1de82ceab19563626",
@@ -212,24 +231,27 @@
     "5090_launch_pack/thor_fast_eval/engine.py": "913467d849d1a5c2844bbb7c8bcf10ddb35afa796c1d750474d7758cb74a6eb0",
     "5090_launch_pack/thor_fast_eval/verifiers.py": "85812a5ccd38ce211f540b21d01a8931fdfcf90fa6af006e512dc468b6fa5a01",
     "5090_launch_pack/thor_fast_eval/cli.py": "3e94b19ca33f8abed3d73ab12d3659c1a0302341cfda2f6c17d0b2d6d8b72406",
-    "5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py": "23b9b55bb140d5dee2ddaae558961946cf8499d067c3b73c97179cd5700e2e49",
+    "5090_launch_pack/thor_fast_eval/test_thor_fast_eval.py": "e5dad61e6f65b919e6c4a7f978475d98f26e8b20a39e7abac81f5c367a543545",
     "5090_launch_pack/check_fused_logprob.py": "38a2f08845646affa9131a5ca108f59a844b2081d8cbec9d2b208b45eb60377e",
     "verl/workers/fsdp_workers.py": "ec61010ce011f55e5c1c7b16cb6cc4ea0a4404a609214d91c3c539cf1505a805",
     "verl/workers/sharding_manager/fsdp_vllm.py": "82946f84041642a1d512c6abbff7d395e38b1a5b383fc28e6d06905ef9af758e",
-    "verl/trainer/config/ppo_trainer.yaml": "da5a21d644d59d651219edd1ef265b2595ff31ddd4bc09bb7e77debe6fae14da",
-    "verl/utils/chunked_logprob.py": "b966076ec747e1d7904c10830eb7357277d9c4d9342ea3be58ad10ff0572975d",
+    "verl/trainer/config/ppo_trainer.yaml": "96586592a8179f4d5dd1210462e365708f4395f2eaadd6f0e952a0561342db86",
+    "verl/utils/chunked_logprob.py": "804bc40f96b21106f2903c555f2257afd46c7695c0ff1894b2e6ef14875bf21e",
     "verl/trainer/ppo/reward_reuse.py": "4199441e6ff73f7ba4bb3883697c084b4145e0238227ef29f0b0214dbc7092c5",
     "verl/workers/sharding_manager/colocate_order.py": "7be080ee12504e2aeb364ded9f43f135e96887bca30189f8014190092c160ada",
     "run_code_grpo.sh": "d917e8aebe90bee5f55424d5b360110969ff989f570e638c8b11698b9314f9df",
     "tests/thor_perf/_dataproto.py": "ab67cdb8d1ea48b1e275e1c852f08a87d0840e178ce9755504e4abbc38668843",
     "tests/thor_perf/_harness.py": "df4d136c3a7b7526fd1c51d62de227ddb019c158125bd56c8a0c9b7b309453a2",
-    "tests/thor_perf/test_chunked_logprob.py": "ee68b643e5965543a630f274e47bdf9c0bd82b2b0e424b123891b2ca8f4b34da",
-    "tests/thor_perf/test_defaults.py": "e78db3008e819820f5d9ee22b47adfcd79ad09479ba69848813a4469e82b6497",
-    "tests/thor_perf/test_dp_actor_fused.py": "198933a5dd007b0ac51d725abe923ea9dc9ecb63b989fee70d6242da8cc38d66",
+    "tests/thor_perf/test_chunked_logprob.py": "5661d78155880f7318062874817cfb65aed4032e14854adf5a43408ac606f2a2",
+    "tests/thor_perf/test_defaults.py": "04ae119421868c89720bbcff1d1d51a3557756c1b19f3323eacee240b309c5b1",
+    "tests/thor_perf/test_dp_actor_fused.py": "401d321b5d9b36f76da66c3afb93be1f47eceab8ea184635c4685d02d3042721",
     "tests/thor_perf/test_fsdp_cpu.py": "0d789402c724195ba15fa40087cbb7b0a976e12c9def9b83f6a5638bd6a1f3e5",
     "tests/thor_perf/test_reward_reuse_rows.py": "e1cfa131dafc7ac1df048324ff97477a15a2b7d65023be54aa698c9dc311d612",
     "tests/thor_perf/test_v1_entropy_reward.py": "9006b6d5a994f86d6f92305a638eca4d122a1ed19354562e0dc3e9596d4aa979",
     "tests/thor_perf/test_v2_rollout_config.py": "0ad67ff218ec2e7ff260b53fa4c79249f94062965148e28556366a36601054dd",
-    "tests/thor_perf/test_v4_colocate_order.py": "d7a7f3a9ce7a3a66e4bfd00ec5055f8fb70bfa298064f87738c9b55f07396691"
+    "tests/thor_perf/test_v4_colocate_order.py": "d7a7f3a9ce7a3a66e4bfd00ec5055f8fb70bfa298064f87738c9b55f07396691",
+    "5090_launch_pack/requirements_5090.txt": "1ff7058d7b718b8615a9f42815a8c3bfdad4c0bbb100612532b7428a35b7a734",
+    "5090_launch_pack/run_code_grpo_5090.sh": "7fc609f92fcac1df6a346db19e4c5b952f96f611827cdf19b11866b0f588ff5d",
+    "5090_launch_pack/test_5090_launch_script.py": "b8f2bcea18e215f7bc913363587c439ec7b6d4b35b9428806e812bb98d39664e"
   }
 }
