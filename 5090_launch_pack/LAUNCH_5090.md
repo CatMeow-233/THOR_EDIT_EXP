@@ -108,7 +108,7 @@ OMP_NUM_THREADS=1 python3 -B -m unittest \
   5090_launch_pack/test_5090_launch_script.py -v
 ```
 
-`test_n500_concurrency64_client_overhead_ceiling` prints its measured req/s and tok/s but only asserts the wall-clock floor (500 req/s, 25,000 tok/s) with `THOR_FAST_EVAL_THROUGHPUT_FLOOR=1`; on a loaded host the floor fails without a code defect (measured on a shared host at load average about 384: 278-421 req/s). `test_5090_launch_script.py` composes the single-GPU override list with Hydra when `hydra-core` is installed (it is in the training environment).
+`test_n500_concurrency64_client_overhead_ceiling` enforces a minimum of 500 requests/s and 25,000 mock output tokens/s by default. On a busy shared host, set `THOR_FAST_EVAL_THROUGHPUT_FLOOR=0` to run the correctness checks and report the timing check as skipped. `test_5090_launch_script.py` composes the single-GPU override list with Hydra when `hydra-core` is installed (it is in the training environment).
 
 ### Step 2: One-Click `sm_120` Roofline & 2B/5B Sparse MoE Probe (< 5 minutes)
 
