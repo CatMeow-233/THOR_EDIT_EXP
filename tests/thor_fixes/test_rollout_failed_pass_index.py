@@ -55,6 +55,17 @@ class TestFailedPassIndex(unittest.TestCase):
         masks = [torch.ones(3), torch.tensor([1.0, 0.0, 1.0]), torch.ones(3)]
         self.assertEqual(self._run([1, 1, 1], masks), [1])  # 只有含程式碼（mask 有 0）的那條可選
 
+    def test_no_tool_calls_samples_one_response(self):
+        indices = self._run([1, 1])
+        self.assertEqual(len(indices), 1)
+        self.assertIn(indices[0], (0, 1))
+
+    def test_single_response_without_tool_calls(self):
+        self.assertEqual(self._run([1]), [0])
+
+    def test_empty_batch_has_no_candidate(self):
+        self.assertEqual(self._run([]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

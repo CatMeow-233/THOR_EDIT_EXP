@@ -607,15 +607,11 @@ class vLLMRollout(BaseRollout):
             all_prompts = [input['prompt_token_ids'] for input in vllm_inputs for _ in range(group_num)]
             # view(-1)：恰好只有一條失敗時 squeeze() 會變成 0 維，tolist() 回傳 int，下一行 len() 會崩潰
             failed_pass_index = torch.nonzero(execution_passes == 0).view(-1).tolist()
-            if len(failed_pass_index) == 0:
-                # 如果failed_pass_index为0, 就随机从含有代码的response中选一个
-                code_index = [index for index in range(len(tool_output_masks)) if 0 in tool_output_masks[index]]
-                failed_pass_index = random.sample(code_index, k=1)
-            if len(failed_pass_index) == 0:
-                code_index = [index for index in range(len(tool_output_masks))]
-                failed_pass_index = random.sample(code_index, k=1)
+            if not failed_pass_index and tool_output_masks:
+                # 全部通过时优先选有工具输出的响应，纯文本批次则从全部响应中选一条。
+                code_index = [i for i, mask in enumerate(tool_output_masks) if 0 in mask]
+                failed_pass_index = random.sample(code_index or range(len(tool_output_masks)), k=1)
 
-            
             failed_pass_index = [failed_pass_index] if isinstance(failed_pass_index, int) else failed_pass_index
             failed_pass_query = [self.tokenizer.decode(all_prompts[index]) for index in failed_pass_index]
             failed_pass_response = [self.tokenizer.decode(all_prompts[index] + response[index]) for index in failed_pass_index]
