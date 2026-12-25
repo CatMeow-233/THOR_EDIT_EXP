@@ -36,15 +36,12 @@ import requests
 from multiprocessing import Pool
 from functools import partial
 from torch import nn
-from typing import Any, Union
 from verl import DataProto
 from verl.utils.torch_functional import get_eos_mask, pad_2d_list_to_length
 from verl.workers.rollout.base import BaseRollout
 from vllm.distributed import parallel_state as vllm_ps
 from vllm import LLM, SamplingParams
 from verl.third_party.vllm import vllm_version
-import verl.utils.torch_functional as verl_F
-from verl.utils.model import compute_position_id_with_mask
 import math
 import re
 import random
@@ -76,11 +73,29 @@ def _pre_process_inputs(pad_token_id, prompt_token_ids: torch.Tensor) -> List[in
     return token_ids
 
 
-def _repeat_interleave(value: Union[torch.Tensor, np.ndarray], repeats: int) -> Union[torch.Tensor, List[Any]]:
-    if isinstance(value, torch.Tensor):
-        return value.repeat_interleave(repeats, dim=0)
-    else:
-        return np.repeat(value, repeats, axis=0)
+def _empty_rollout(prompts: DataProto, response_length: int, retries: bool) -> DataProto:
+    """Return the normal rollout schema without tokenizing or padding an empty list."""
+    ids = prompts.batch["input_ids"][:0]
+    mask = prompts.batch["attention_mask"][:0]
+    positions = prompts.batch["position_ids"][:0]
+    length = ids.size(-1) + response_length
+    tensors = {
+        "prompts": ids,
+        "responses": ids.new_empty((0, response_length), dtype=torch.long),
+        "input_ids": ids.new_empty((0, length)),
+        "attention_mask": mask.new_empty((0, length)),
+        "position_ids": positions.new_empty((*positions.shape[:-1], length)),
+        "tool_output_masks": ids.new_empty((0, response_length), dtype=torch.int32),
+        "pass_optim_mask": mask.new_empty((0, response_length)),
+        "execution_passes": ids.new_empty((0,), dtype=torch.int32),
+    }
+    metadata = {key: value[:0] for key, value in prompts.non_tensor_batch.items()
+                if key not in ("raw_prompt_ids", "multi_modal_data")}
+    metadata["code_filter_kept_flag"] = np.empty(0, dtype=np.int64)
+    if retries:
+        tensors["prompt_row"] = ids.new_empty((0,), dtype=torch.long)
+        metadata["pass_optim_flag"] = np.empty(0, dtype=np.int64)
+    return DataProto(batch=TensorDict(tensors, batch_size=[0]), non_tensor_batch=metadata)
 
 
 OBS_START = '```output'
@@ -535,8 +550,14 @@ class vLLMRollout(BaseRollout):
 
     @torch.no_grad()
     def generate_sequences(self, prompts: DataProto, val: bool, **kwargs) -> DataProto:
-        # rebuild vllm cache engine
-        if vllm_version in ('0.3.1', '0.4.2', '0.5.4', '0.6.3') and self.config.free_cache_engine:
+        do_sample = prompts.meta_info.get("do_sample", True)
+        validate = prompts.meta_info.get("validate", False)
+        pass_rate_optimization = self.config.get("pass_rate_optimization", False) and do_sample and not validate
+        if len(prompts) == 0:
+            return _empty_rollout(prompts, self.config.response_length, pass_rate_optimization)
+
+        legacy_cache = vllm_version in ('0.3.1', '0.4.2', '0.5.4', '0.6.3') and self.config.free_cache_engine
+        if legacy_cache:
             self.inference_engine.init_cache_engine()
 
         idx = prompts.batch['input_ids']  # (bs, prompt_length)
@@ -549,7 +570,7 @@ class vLLMRollout(BaseRollout):
 
         batch_size = idx.size(0)
 
-        non_tensor_batch = prompts.non_tensor_batch
+        non_tensor_batch = prompts.non_tensor_batch.copy()
         if 'raw_prompt_ids' not in non_tensor_batch:
             non_tensor_batch['raw_prompt_ids'] = np.array(
                 [_pre_process_inputs(self.pad_token_id, idx[i]) for i in range(batch_size)], dtype=object)
@@ -567,8 +588,6 @@ class vLLMRollout(BaseRollout):
                 'prompt_token_ids': raw_prompt_ids
             } for raw_prompt_ids in non_tensor_batch.pop('raw_prompt_ids')]
 
-        do_sample = prompts.meta_info.get('do_sample', True)
-        validate = prompts.meta_info.get('validate', False)
         valid_n = prompts.meta_info.get('sample_n', 4)
         if not do_sample:
             kwargs = {
@@ -590,21 +609,25 @@ class vLLMRollout(BaseRollout):
         # breakpoint()
         # users can customize different sampling_params at different run
         with self.update_sampling_params(**kwargs):
+            group_num = self.sampling_params.n
             response, tool_output_masks, execution_passes = self._tir_generate(
                 prompts=vllm_inputs,  # because we have already convert it to prompt token id
                 sampling_params=self.sampling_params,
                 use_tqdm=False,
                 validate=validate)
-        
 
-        pass_rate_optimization = self.config.get("pass_rate_optimization", False)
-        del_last_token_num = self.config.get("del_last_token_num", 200)
-        # breakpoint()
-        if pass_rate_optimization and not validate:
-            # 提取出执行失败的proposal
-            print("====== begin generation for pass rate optimization =======")
-            group_num = self.sampling_params.n
-            all_prompts = [input['prompt_token_ids'] for input in vllm_inputs for _ in range(group_num)]
+        if not response:
+            if legacy_cache:
+                self.inference_engine.free_cache_engine()
+            return _empty_rollout(prompts, self.config.response_length, pass_rate_optimization)
+        if not (len(response) == len(tool_output_masks) == len(execution_passes) == batch_size * group_num):
+            raise ValueError("Main rollout row count does not match prompts and sampling n")
+
+        # _tir_generate emits consecutive samples for each local prompt. Keep that mapping through
+        # proposal subsampling and retry expansion, including when the main sampling n is one.
+        group_sizes = [group_num] * batch_size
+        prompt_rows = np.repeat(np.arange(batch_size), group_num)
+        if pass_rate_optimization:
             # view(-1)：恰好只有一條失敗時 squeeze() 會變成 0 維，tolist() 回傳 int，下一行 len() 會崩潰
             failed_pass_index = torch.nonzero(execution_passes == 0).view(-1).tolist()
             if not failed_pass_index and tool_output_masks:
@@ -613,136 +636,55 @@ class vLLMRollout(BaseRollout):
                 failed_pass_index = random.sample(code_index or range(len(tool_output_masks)), k=1)
 
             failed_pass_index = [failed_pass_index] if isinstance(failed_pass_index, int) else failed_pass_index
-            failed_pass_query = [self.tokenizer.decode(all_prompts[index]) for index in failed_pass_index]
-            failed_pass_response = [self.tokenizer.decode(all_prompts[index] + response[index]) for index in failed_pass_index]
-            failed_pass_response_no_query = [self.tokenizer.decode(response[index]) for index in failed_pass_index]
-            failed_pass_query = [self.tokenizer.decode(all_prompts[index]) for index in failed_pass_index]
-            
-            # breakpoint()
-            # 定位到执行失败的proposal开始生成代码的位置, 并向前溯源num个token, 接着往下推理得到一次执行结果
-            for index in range(len(failed_pass_response)):
-                failed_pass_response_no_query[index] = self.remove_last_python_output(failed_pass_response_no_query[index], del_last_token_num)
-                failed_pass_response[index] = failed_pass_query[index] + failed_pass_response_no_query[index]
+            if len(failed_pass_index) > batch_size:
+                failed_pass_index = random.sample(failed_pass_index, batch_size)
+            retry_rows = prompt_rows[failed_pass_index]
+            del_last_token_num = self.config.get("del_last_token_num", 200)
+            proposals = [
+                self.remove_last_python_output(self.tokenizer.decode(response[i]), del_last_token_num)
+                for i in failed_pass_index
+            ]
+            retry_inputs = [
+                {"prompt_token_ids": self.tokenizer.encode(
+                    self.tokenizer.decode(vllm_inputs[row]["prompt_token_ids"]) + proposal
+                )}
+                for row, proposal in zip(retry_rows, proposals)
+            ]
+            retry_params = copy.deepcopy(self.sampling_params)
+            retry_params.n = self.config.get("pass_rate_n", 8)
+            if retry_params.n < 1:
+                raise ValueError("pass_rate_n must be positive")
+            retry_response, _, retry_passes = self._tir_generate(
+                prompts=retry_inputs, sampling_params=retry_params, use_tqdm=False,
+                validate=False, pass_rate_optimization=True)
+            group_sizes.extend([retry_params.n] * len(retry_rows))
+            retry_rows = np.repeat(retry_rows, retry_params.n)
+            if not (len(retry_response) == len(retry_passes) == len(retry_rows)):
+                raise ValueError("Retry rollout row count does not match proposals and pass_rate_n")
 
-            # 丢掉超过self.config.prompt_length部分的input
-            # failed_pass_response = [item for item in failed_pass_response if len(self.tokenizer.encode(item)) < self.config.prompt_length]
-            
-            # 送入优化pass_rate部分的prompts数量不超过原始prompts数量
-            if len(failed_pass_response) > int(len(vllm_inputs) * 1.0):
-                # failed_pass_response = random.sample(failed_pass_response, )
-                random_indices = random.sample(range(len(failed_pass_response)), int(len(vllm_inputs) * 1.0))
-                failed_pass_response = [failed_pass_response[index] for index in random_indices]
-                failed_pass_response_no_query = [failed_pass_response_no_query[index] for index in random_indices]
-                failed_pass_query = [failed_pass_query[index] for index in random_indices]
-            
-            # 准备pass_rate_optim: input_ids, attention_mask, position_ids.
-            # 这里的input_ids只记录原始的query, proposal通过optim_mask来控制
-            # breakpoint()
-            pass_optim_input_ids, pass_optim_attention_mask = verl_F.tokenize_and_postprocess_data(
-                prompt=failed_pass_query,
-                tokenizer=self.tokenizer,
-                max_length=self.config.prompt_length,
-                pad_token_id=self.tokenizer.pad_token_id,
-                left_pad=True,
-                truncation='error'
-            )
-            pass_optim_position_ids = compute_position_id_with_mask(pass_optim_attention_mask)
-            pass_optim_input_ids = pass_optim_input_ids.to(idx.device)
-            pass_optim_attention_mask = pass_optim_attention_mask.to(idx.device)
-            pass_optim_position_ids = pass_optim_position_ids.to(idx.device)
+            # The original prompt stays untouched. Only the proposal prefix is masked out of the retry.
+            prefixes = [self.tokenizer.encode(proposal) for proposal in proposals]
+            prefixes = [prefix for prefix in prefixes for _ in range(retry_params.n)]
+            retry_response = [(prefix + result)[:self.config.response_length]
+                              for prefix, result in zip(prefixes, retry_response)]
+            pass_optim_proposals_len = [-1] * len(response) + [len(prefix) for prefix in prefixes]
+            pass_optim_flag = [0] * len(response) + [1] * len(retry_response)
+            prompt_rows = np.concatenate((prompt_rows, retry_rows))
+            response = response + retry_response
+            tool_output_masks = tool_output_masks + [torch.ones(len(item)) for item in retry_response]
+            execution_passes = torch.cat((execution_passes, retry_passes), dim=0)
 
-            # 重新生成
-            pass_rate_opt_inputs = [{'prompt_token_ids': self.tokenizer.encode(part_response)} for part_response in failed_pass_response]
-            pass_rate_sampling_params = copy.deepcopy(self.sampling_params)
-            pass_rate_sampling_params.n = self.config.get("pass_rate_n", 8)
-            # breakpoint()
-            if len(pass_rate_opt_inputs) > 0:
-                try:
-                    with self.update_sampling_params(**kwargs):
-                        pass_optim_response, pass_optim_tool_output_masks, pass_optim_execution_passes = self._tir_generate(
-                            prompts=pass_rate_opt_inputs,  # because we have already convert it to prompt token id
-                            sampling_params=pass_rate_sampling_params,
-                            use_tqdm=False,
-                            validate=validate,
-                            pass_rate_optimization=pass_rate_optimization)
-                except Exception as e:
-                    print(pass_rate_opt_inputs)
-                    print(e)
-                    raise ValueError
-            else:
-                pass_optim_response = []
-                pass_optim_tool_output_masks = []
-                pass_optim_execution_passes = torch.tensor([])
-            # breakpoint()
-            # pad_2d_list_to_length(tool_output_masks, 1, max_length=self.config.response_length)
-            # 将proposal和response合并
-            # pass_optim_proposals = [self.tokenizer.encode(res) for res in failed_pass_response for _ in range(pass_rate_sampling_params.n)]
-            pass_optim_proposals_no_query = [self.tokenizer.encode(res) for res in failed_pass_response_no_query for _ in range(pass_rate_sampling_params.n)]
-            pass_optim_response = [proposal + res for (proposal, res) in zip(pass_optim_proposals_no_query, pass_optim_response)] # 这里会导致mask错位
-            # 根据proposal的长度修正pass_optim_tool_output_masks
-            # for index in range(len(pass_optim_tool_output_masks)):
-                # _proposal_no_query_mask = torch.ones((len(pass_optim_proposals_no_query[index])))
-                # pass_optim_tool_output_masks[index] = torch.cat((_proposal_no_query_mask, pass_optim_tool_output_masks[index]), dim=0)[:self.config.response_length]
-
-            pass_optim_response = [item[:self.config.response_length] for item in pass_optim_response] # 确保pass_optim_response不超过response_length
-            pass_optim_proposals_len = [len(proposal) for proposal in pass_optim_proposals_no_query] # 通过len来控制attention_mask
-            pass_optim_tool_output_masks = [torch.ones((len(item))) for item in pass_optim_response]
-            
-            
-            # 只保留含有代码片段的结果
-            # pass_optim_response_str = self.tokenizer.batch_decode(pass_optim_response)
-            # pass_optim_kept_index = [True if '```python' in res else False for res in pass_optim_response_str]
-            # pass_optim_response = [item for i, item in enumerate(pass_optim_response) if pass_optim_kept_index[i]]
-            # pass_optim_tool_output_masks = [item for i, item in enumerate(pass_optim_tool_output_masks) if pass_optim_kept_index[i]]
-            # pass_optim_execution_passes = torch.tensor([item.item() for i, item in enumerate(pass_optim_execution_passes) if pass_optim_kept_index[i]])
-
-
-        if pass_rate_optimization and not validate:
-            # combine output
-            # breakpoint()
-            pass_optim_proposals_len = [-1 for _ in range(len(response))] + pass_optim_proposals_len
-            pass_optim_flag = [0 for _ in range(len(response))] + [1 for _ in range(len(pass_optim_response))]
-            response = response + pass_optim_response
-            tool_output_masks = tool_output_masks + pass_optim_tool_output_masks
-            execution_passes = torch.cat((execution_passes, pass_optim_execution_passes), dim=0)
-
-        
-        # TODO(sgm): disable logprob when recompute_log_prob is enable
-        # if n = 1: (bs, response_length) ; if n > 1: (bs * n, response_length)
-        # response = []
-        # for output in outputs:
-            # for sample_id in range(len(output.outputs)):
-                # response.append(output.outputs[sample_id].token_ids)
         response = pad_2d_list_to_length(response, self.pad_token_id,
                                          max_length=self.config.response_length).to(idx.device)
         tool_output_masks = pad_2d_list_to_length(tool_output_masks, 1,
-                                         max_length=self.config.response_length).to(idx.device).int()
+                                                  max_length=self.config.response_length).to(idx.device).int()
         execution_passes = execution_passes.to(idx.device).int()
-        if (self.config.n > 1 and do_sample) or (validate):
-            if validate:
-                repeate_num = valid_n
-            else:
-                repeate_num = self.config.n
-            
-            idx = _repeat_interleave(idx, repeate_num)
-            attention_mask = _repeat_interleave(attention_mask, repeate_num)
-            position_ids = _repeat_interleave(position_ids, repeate_num)
-
-            if pass_rate_optimization and not validate:
-                pass_optim_repeate_num = self.config.get("pass_rate_n", 8)
-                pass_optim_idx = _repeat_interleave(pass_optim_input_ids, pass_optim_repeate_num)
-                pass_optim_attention_mask = _repeat_interleave(pass_optim_attention_mask, pass_optim_repeate_num)
-                pass_optim_position_ids = _repeat_interleave(pass_optim_position_ids, pass_optim_repeate_num)
-                
-                idx = torch.cat((idx, pass_optim_idx), dim=0)
-                attention_mask = torch.cat((attention_mask, pass_optim_attention_mask), dim=0)
-                position_ids = torch.cat((position_ids, pass_optim_position_ids), dim=0)
-
-
-            batch_size = idx.shape[0]
-            if 'multi_modal_inputs' in non_tensor_batch.keys():
-                non_tensor_batch['multi_modal_inputs'] = _repeat_interleave(non_tensor_batch['multi_modal_inputs'],
-                                                                            repeate_num)
+        row_index = torch.as_tensor(prompt_rows, dtype=torch.long, device=idx.device)
+        idx = idx.index_select(0, row_index)
+        attention_mask = attention_mask.index_select(0, row_index)
+        position_ids = position_ids.index_select(0, row_index)
+        non_tensor_batch = {key: value[prompt_rows] for key, value in non_tensor_batch.items()}
+        batch_size = len(prompt_rows)
 
         seq = torch.cat([idx, response], dim=-1)
 
@@ -756,11 +698,11 @@ class vLLMRollout(BaseRollout):
         # prompt: left pad + response: right pad
         # attention_mask: [0,0,0,0,1,1,1,1, | 1,1,1,0,0,0,0,0]
         # position_ids:   [0,0,0,0,0,1,2,3, | 4,5,6,7,8,9,10,11]
-        response_position_ids = position_ids[:, -1:] + delta_position_id
+        response_position_ids = position_ids[..., -1:] + delta_position_id
         position_ids = torch.cat([position_ids, response_position_ids], dim=-1)
         response_attention_mask = get_eos_mask(response_id=response, eos_token=eos_token_id, dtype=attention_mask.dtype)
         pass_optim_mask = response_attention_mask.clone().detach()
-        if pass_rate_optimization and not validate:
+        if pass_rate_optimization:
             # pass_optim部分response只有proposal之后的部分
             for index in range(pass_optim_mask.shape[0]):
                 if pass_optim_flag[index] and pass_optim_proposals_len[index] > 0:
@@ -786,21 +728,14 @@ class vLLMRollout(BaseRollout):
 
         # breakpoint()
         if filter_code or filter_abnormal_length or filter_abnormal_boxed_string:
-            # print("begin filter code output result.")
-            group_num = self.sampling_params.n
-            batch_size = len(response)
-            thred_num = math.ceil(filter_ratio * group_num)
-
             execution_passes_list = execution_passes.tolist()
-            execution_passes_per_query = [execution_passes_list[i:i + group_num] for i in range(0, batch_size, group_num)]
             response_length_list = response_attention_mask.sum(dim=-1).tolist()
-
             kept_index = []
-            for query_id, query_execution_pass in enumerate(execution_passes_per_query):
-                # no code failed and true response length
+            for size in group_sizes:
+                # Main and retry groups may have different sampling counts.
                 prompt_kept_flag = []
-                for i, score in enumerate(query_execution_pass):
-                    global_index = group_num * query_id + i
+                start = len(kept_index)
+                for global_index in range(start, start + size):
                     flag_code = True
                     flag_length = True
                     flag_boxed_string = True
@@ -812,7 +747,7 @@ class vLLMRollout(BaseRollout):
                         flag_boxed_string = self.check_abnormal_boxed_response(response[global_index])
                     
                     # pass rate optim部分不进行query内过滤
-                    if pass_rate_optimization and not validate and pass_optim_flag[global_index]:
+                    if pass_rate_optimization and pass_optim_flag[global_index]:
                         # 过滤掉没有code的response
                         _cur_response = self.tokenizer.decode(response[global_index], skip_special_tokens=True)
                         if "```output" in _cur_response[-200: ] or "```" in _cur_response[-200:]:
@@ -823,9 +758,8 @@ class vLLMRollout(BaseRollout):
                         prompt_kept_flag.append(1)
                     else:
                         prompt_kept_flag.append(0)
-                kept_num = len([flag for flag in prompt_kept_flag if flag==1])
-                if kept_num < thred_num:
-                    prompt_kept_flag = [0 for _ in range(len(prompt_kept_flag))]
+                if sum(prompt_kept_flag) < math.ceil(filter_ratio * size):
+                    prompt_kept_flag = [0] * size
                 kept_index += prompt_kept_flag
         else:
             # kept_index = list(range(len(response)))
@@ -861,13 +795,16 @@ class vLLMRollout(BaseRollout):
             batch_size=batch_size)
 
         # free vllm cache engine
-        if vllm_version in ('0.3.1', '0.4.2', '0.5.4', '0.6.3') and self.config.free_cache_engine:
+        if legacy_cache:
             self.inference_engine.free_cache_engine()
         
         # breakpoint()
         non_tensor_batch['code_filter_kept_flag'] = np.array(kept_index)
-        if pass_rate_optimization and not validate:
+        if pass_rate_optimization:
             non_tensor_batch['pass_optim_flag'] = np.array(pass_optim_flag)
+            # Carry driver-assigned ids in the TensorDict so TP broadcasts them with the prompt tokens.
+            source_rows = prompts.batch.get("prompt_row", None)
+            batch["prompt_row"] = row_index if source_rows is None else source_rows.index_select(0, row_index)
 
         return DataProto(batch=batch, non_tensor_batch=non_tensor_batch)
 

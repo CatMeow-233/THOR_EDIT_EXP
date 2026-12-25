@@ -129,6 +129,43 @@ import torch
 from verl.utils.torch_functional import masked_mean
 
 
+def _merge_pass_rate_rollout(batch: DataProto, generated: DataProto, prompt_ids: torch.Tensor,
+                             n: int, pass_rate_n: int) -> DataProto:
+    """Gather metadata by original batch row; each retry proposal gets its own GRPO group."""
+    flags = generated.non_tensor_batch["pass_optim_flag"]
+    if flags.shape != (len(generated),) or not np.isin(flags, [0, 1]).all():
+        raise ValueError("Invalid pass_optim_flag for rollout rows")
+    main = np.flatnonzero(flags == 0)
+    retries = np.flatnonzero(flags == 1)
+    if n < 1 or pass_rate_n < 1 or len(retries) % pass_rate_n:
+        raise ValueError("Incomplete pass-rate rollout group")
+
+    rows = generated.batch["prompt_row"]
+    if rows.shape != (len(generated),) or rows.dtype != torch.long:
+        raise ValueError("Expected one integer prompt_row per rollout row")
+    if torch.any((rows < 0) | (rows >= len(batch))):
+        raise ValueError("Rollout prompt_row outside the input batch")
+    if not torch.equal(generated.batch["prompts"], prompt_ids.index_select(0, rows)):
+        raise ValueError("Rollout prompt tokens do not match their source rows")
+    rows = rows.cpu().numpy()
+    if not np.array_equal(rows[main], np.repeat(np.arange(len(batch)), n)):
+        raise ValueError("Main rollout rows do not match the input prompts")
+    retry_groups = rows[retries].reshape(-1, pass_rate_n)
+    if not np.all(retry_groups == retry_groups[:, :1]):
+        raise ValueError("Retry group contains multiple source prompts")
+
+    # Workers return main rows followed by local retries. Restore main-first order across workers.
+    order = np.concatenate((main, retries))
+    aligned = batch[rows[order]]
+    group_ids = np.array([str(uuid.uuid4()) for _ in range(len(batch) + len(retry_groups))], dtype=object)
+    aligned.non_tensor_batch["uid"] = np.concatenate((
+        np.repeat(group_ids[:len(batch)], n), np.repeat(group_ids[len(batch):], pass_rate_n)
+    ))
+    ordered = generated[order]
+    ordered.batch.pop("prompt_row")
+    return aligned.union(ordered)
+
+
 def apply_kl_penalty(data: DataProto, kl_ctrl: core_algos.AdaptiveKLController, kl_penalty='kl'):
     responses = data.batch['responses']
     response_length = responses.size(1)
@@ -1145,11 +1182,18 @@ class RayPPOTrainer(object):
                         non_tensor_batch_keys=['raw_prompt_ids'],
                     )
                 
+                pass_rate_optimization = self.config.trainer.get("pass_rate_optimization", False)
+                if pass_rate_optimization:
+                    # Assign before DP dispatch so worker-local row zero is never mistaken for batch row zero.
+                    gen_batch.batch["prompt_row"] = torch.arange(len(gen_batch), dtype=torch.long)
+
                 with _timer("step", timing_raw):
 
                     # generate a batch
                     with _timer("gen", timing_raw):
                         gen_batch_output = self.actor_rollout_wg.generate_sequences(gen_batch)
+                    if len(gen_batch_output) == 0:
+                        continue
                     if self.config.algorithm.adv_estimator == AdvantageEstimator.REMAX:
                         with _timer("gen_max", timing_raw):
                             gen_baseline_batch = deepcopy(gen_batch)
@@ -1160,50 +1204,23 @@ class RayPPOTrainer(object):
                             reward_baseline_tensor = self.reward_fn(batch)
                             reward_baseline_tensor = reward_baseline_tensor.sum(dim=-1)
 
-                            batch.pop(batch_keys=list(gen_baseline_output.batch.keys()))
+                            batch.pop(batch_keys=list(gen_baseline_output.batch.keys()),
+                                      non_tensor_batch_keys=list(gen_baseline_output.non_tensor_batch.keys()))
 
                             batch.batch["reward_baselines"] = reward_baseline_tensor
                             
                             del gen_baseline_batch, gen_baseline_output
                     
-                    pass_rate_optimization = self.config.trainer.get("pass_rate_optimization", False)
-
                     if not pass_rate_optimization:
                         batch.non_tensor_batch["uid"] = np.array([str(uuid.uuid4()) for _ in range(len(batch.batch))], dtype=object)
                         # repeat to align with repeated responses in rollout
                         batch = batch.repeat(repeat_times=self.config.actor_rollout_ref.rollout.n, interleave=True)
                         batch = batch.union(gen_batch_output)
                     else:
-                        # breakpoint()
-                        pass_optim_flag = gen_batch_output.non_tensor_batch["pass_optim_flag"]
-                        pass_optim_index = np.array([_id for _id, flag in enumerate(pass_optim_flag) if flag==1])
-                        chapter_optim_index = np.array([_id for _id, flag in enumerate(pass_optim_flag) if flag==0])
-                        pass_optim_gen_batch = gen_batch_output[pass_optim_index]
-                        chapter_optim_gen_batch = gen_batch_output[chapter_optim_index]
-                        # deal the pass optim batch, combine with optim gen batch
-                        
-                        # breakpoint()
-                        assert len(pass_optim_gen_batch) % self.config.actor_rollout_ref.rollout.pass_rate_n == 0
-                        num_pass_optim_query = int(len(pass_optim_gen_batch) / self.config.actor_rollout_ref.rollout.pass_rate_n)
-                        pass_optim_batch = DataProto.from_single_dict(batch_dict)
-                        pass_optim_batch.pop(
-                            batch_keys=['input_ids', 'attention_mask', 'position_ids'],
-                            non_tensor_batch_keys=['raw_prompt_ids'],
+                        rollout = self.config.actor_rollout_ref.rollout
+                        batch = _merge_pass_rate_rollout(
+                            batch, gen_batch_output, gen_batch.batch["input_ids"], rollout.n, rollout.get("pass_rate_n", 8)
                         )
-                        pass_optim_batch = pass_optim_batch[list(range(num_pass_optim_query))]
-                        pass_optim_batch.non_tensor_batch["uid"] = np.array([str(uuid.uuid4()) for _ in range(num_pass_optim_query)], dtype=object)
-                        pass_optim_batch = pass_optim_batch.repeat(repeat_times=self.config.actor_rollout_ref.rollout.pass_rate_n)
-                        pass_optim_batch = pass_optim_batch.union(pass_optim_gen_batch)
-
-
-                        # deal the chapter optim batch, combine with chapter gen batch
-                        batch.non_tensor_batch["uid"] = np.array([str(uuid.uuid4()) for _ in range(len(batch.batch))], dtype=object)
-                        batch = batch.repeat(repeat_times=self.config.actor_rollout_ref.rollout.n, interleave=True)
-                        batch = batch.union(chapter_optim_gen_batch)
-
-                        # combin chapter optim batch and pass optim batch
-                        new_batch = DataProto.concat([batch, pass_optim_batch])
-                        batch = new_batch
 
                     # breakpoint()
                     # 这里提前计算reward是用来统计过滤之前, 原始集内指标
