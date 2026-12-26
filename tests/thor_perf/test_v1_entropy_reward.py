@@ -33,6 +33,11 @@ class FakeTD(dict):
         super().__init__(d)
         self.batch_size = [next(iter(d.values())).shape[0]]
 
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return FakeTD({k: v[key] for k, v in self.items()})
+        return super().__getitem__(key)
+
     def split(self, n):
         B = self.batch_size[0]
         return [FakeTD({k: v[i:i + n] for k, v in self.items()}) for i in range(0, B, n)]
@@ -78,12 +83,13 @@ def _ppo_data(vocab=64, batch=4, seed=3):
     return FakeData(FakeTD(td), {"temperature": 1.0})
 
 
-def _update(model, switch, coeff, fused=None):
+def _update(model, switch, coeff, fused=None, data=None, **settings):
     actor = H.make_actor(model, fused=fused, entropy_no_grad=switch)
     actor.config.update(dict(update_steps_per_round=2, ppo_mini_batch_size=2, ppo_epochs=1, use_dynamic_bsz=False,
                              ppo_micro_batch_size_per_gpu=1, clip_ratio=0.2, clip_ratio_low=0.2,
                              clip_ratio_high=0.28, clip_ratio_c=3.0, loss_agg_mode="token-mean",
                              grpo_select_alpha=0.01, entropy_coeff=coeff, use_kl_loss=False, grad_clip=1.0))
+    actor.config.update(settings)
     opt = RecordingOptimizer(model.parameters())
     actor.actor_optimizer = opt
     seen = []
@@ -95,7 +101,7 @@ def _update(model, switch, coeff, fused=None):
         return ent, lp
 
     actor._forward_micro_batch = spy
-    metrics = actor.update_policy(_ppo_data())
+    metrics = actor.update_policy(_ppo_data() if data is None else data)
     return opt.steps, metrics, seen
 
 
@@ -107,6 +113,42 @@ class TestEntropySwitch(unittest.TestCase):
         for sa, sb in zip(a, b):
             for ga, gb in zip(sa, sb):
                 self.assertTrue(torch_equal(ga, gb))
+
+    def test_uneven_minibatches_process_every_row_once(self):
+        import torch
+        for rows, steps, expected in [(5, 2, 2), (3, 40, 3), (5, None, 3)]:
+            with self.subTest(rows=rows, steps=steps):
+                grads, metrics, seen = _update(H.tiny_lm(dtype=torch.float64), True, 0,
+                                               data=_ppo_data(batch=rows), update_steps_per_round=steps)
+                self.assertEqual(len(seen), rows)
+                self.assertEqual(len(grads), expected)
+                self.assertEqual(metrics["actor/update_steps"], [expected])
+
+    def test_dynamic_microbatch_weight_uses_row_count(self):
+        from unittest.mock import patch
+        import torch
+        model = H.tiny_lm(dtype=torch.float64)
+        data = _ppo_data(batch=5)
+        settings = dict(data=data, update_steps_per_round=1, ppo_micro_batch_size_per_gpu=2)
+        fixed, _, _ = _update(model, True, 0, **settings)
+        # Force the same [2, 2, 1] split on both paths so gradients must agree.
+        def split(batch, max_token_len):
+            return batch.split(2), None
+        with patch.object(H.dp_actor(), "rearrange_micro_batches", split):
+            dynamic, _, _ = _update(model, True, 0, **settings, use_dynamic_bsz=True,
+                                     ppo_max_token_len_per_gpu=32)
+        self._bitwise_same(fixed, dynamic)
+
+    def test_padding_only_rank_keeps_zero_gradients_finite(self):
+        import torch
+        for mode in ("token-mean", "seq-mean-token-sum", "seq-mean-token-mean", "seq-mean-token-sum-norm"):
+            data = _ppo_data()
+            data.batch["pass_optim_mask"].zero_()
+            grads, metrics, _ = _update(H.tiny_lm(dtype=torch.float64), False, 0.2, data=data, loss_agg_mode=mode)
+            for step in grads:
+                self.assertTrue(any(g is not None for g in step))
+                self.assertTrue(all(g is None or torch.equal(g, torch.zeros_like(g)) for g in step))
+            self.assertTrue(all(torch.isfinite(torch.as_tensor(values)).all() for values in metrics.values()))
 
     def test_coeff_zero_bitwise_identical_and_metric_kept(self):
         import torch

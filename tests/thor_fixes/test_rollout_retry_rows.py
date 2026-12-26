@@ -1,5 +1,7 @@
 """Exercise generate_sequences and the trainer join with real DataProto rows and a scripted CPU engine."""
 import copy
+from collections import defaultdict
+from types import SimpleNamespace
 from contextlib import contextmanager
 import math
 import os
@@ -20,7 +22,7 @@ DEPS = all(_loader.has_module(m) for m in ("torch", "tensordict", "ray", "pandas
 if DEPS:
     import torch
     from tensordict import TensorDict
-    from verl.protocol import DataProto
+    from verl.protocol import DataProto, pad_dataproto_to_divisor, unpad_dataproto
 
 TEXT = ("text", "stop", None)
 FAILED = ("python\nraise ValueError\n```", "stop", "```")
@@ -48,11 +50,14 @@ class TestRetryRows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         ns = dict(globals(), vllm_version=None)
-        exec(_loader.extract_nodes("verl/utils/torch_functional.py", ["get_eos_mask", "pad_2d_list_to_length"]), ns)
+        exec(_loader.extract_nodes("verl/utils/torch_functional.py", ["get_eos_mask", "pad_2d_list_to_length", "masked_mean"]), ns)
         exec(_loader.extract_nodes(H.REL, ["_empty_rollout", "_pre_process_inputs"]), ns)
         exec(_loader.extract_nodes(H.REL, ["update_sampling_params", "remove_last_python_output",
                                            "generate_sequences"], class_name="vLLMRollout"), ns)
-        exec(_loader.extract_nodes("verl/trainer/ppo/ray_trainer.py", ["_merge_pass_rate_rollout"]), ns)
+        exec(_loader.extract_nodes("verl/trainer/ppo/ray_trainer.py", ["_merge_pass_rate_rollout",
+                                                                        "_pad_actor_dispatch"]), ns)
+        exec(_loader.extract_nodes("verl/workers/reward_manager/naive.py", ["NaiveRewardManager"]), ns)
+        exec(_loader.extract_nodes("verl/trainer/ppo/core_algos.py", ["compute_grpo_outcome_advantage"]), ns)
         cls.ns = ns
         cls.merge = staticmethod(ns["_merge_pass_rate_rollout"])
 
@@ -163,3 +168,96 @@ class TestRetryRows(unittest.TestCase):
                 self.assertEqual(out.batch["prompt_row"].shape, (0,))
                 self.assertEqual(out.non_tensor_batch["pass_optim_flag"].shape, (0,))
                 out.check_consistency()
+
+    def test_training_padding_and_reward_placement(self):
+        for eos in (0, 1):
+            with self.subTest(eos=eos):
+                batch, prompts = make_prompts()
+                prompts.meta_info["eos_token_id"] = eos
+                ro = self.rollout([[TEXT, FAILED], [SUCCESS, FAILED]])
+                out = ro.generate_sequences(prompts, val=False)
+                merged = self.merge(batch, out, prompts.batch["input_ids"], 1, 2)
+                config = SimpleNamespace(data=SimpleNamespace(reward_type="test"))
+                reward = self.ns["NaiveRewardManager"](config, ro.tokenizer, 0, lambda **kw: 0)(merged)
+                mask = merged.batch["attention_mask"][:, 2:]
+                active = mask & merged.batch["pass_optim_mask"] & merged.batch["tool_output_masks"]
+                advantages, _ = self.ns["compute_grpo_outcome_advantage"](
+                    reward, mask, merged.non_tensor_batch["uid"])
+                emitted = len(SUCCESS[0])
+                self.assertEqual(active[2].sum().item(), emitted)
+                self.assertEqual(reward[2].nonzero().flatten().tolist(), [emitted - 1])
+                self.assertTrue(advantages[2, :emitted].gt(0).all())
+                self.assertFalse(advantages[2, emitted:].any())
+
+    def test_over_budget_code_is_rejected_before_execution(self):
+        for filters in (True, False):
+            batch, prompts = make_prompts()
+            opening = ("x" * 3130 + "\n```", "stop", "```")
+            start = ("retry\n```", "stop", "```")
+            common = "python\n#" + "x" * 255 + "\n"
+            ok = (common + "print(1)\n```", "stop", "```")
+            bad = (common + "raise ValueError\n```", "stop", "```")
+            ro = self.rollout([[TEXT, opening], [FAILED], [start, start], [ok, bad]])
+            ro.config.update(response_length=3200, prompt_length=800, del_last_token_num=100, filter_code=filters)
+            # In unfiltered mode the failed main row also needs a final stop.
+            if not filters:
+                ro.inference_engine.rounds.insert(2, [TEXT])
+            ro.code_interpreter_batch_call = Mock(wraps=ro.code_interpreter_batch_call)
+            ro.inference_engine.generate = Mock(wraps=ro.inference_engine.generate)
+            out = ro.generate_sequences(prompts, val=False)
+            self.assertEqual(ro.code_interpreter_batch_call.call_count, 1)  # only the main program
+            params = ro.inference_engine.generate.call_args.kwargs["sampling_params"]
+            self.assertTrue(all(0 < param.max_tokens < len(ok[0]) for param in params))
+            self.assertEqual(out.non_tensor_batch["code_filter_kept_flag"][-2:].tolist(), [0, 0])
+            self.assertFalse(out.batch["pass_optim_mask"][-2:].any())
+            self.assertFalse(out.batch["execution_passes"][-2:].any())
+
+    def test_zero_trim_preserves_prefix_and_masks_only_prefix(self):
+        _, prompts = make_prompts()
+        ro = self.rollout([[TEXT, ("think\n```", "stop", "```")], [FAILED], [SUCCESS, FAILED]])
+        ro.config["del_last_token_num"] = 0
+        out = ro.generate_sequences(prompts, val=False)
+        self.assertEqual(ro.tokenizer.decode(out.batch["responses"][2, :6]), "think\n")
+        self.assertFalse(out.batch["pass_optim_mask"][2, :6].any())
+        self.assertEqual(out.batch["pass_optim_mask"][2].sum(), len(SUCCESS[0]))
+        with self.assertRaises(ValueError):
+            ro.remove_last_python_output("abc", -1)
+
+    def test_mixed_completion_order_has_independent_budgets(self):
+        start = ("retry\n```", "stop", "```")
+        _, alone, _, single = H.run([[start], [SUCCESS]], pass_rate_optimization=True)
+        _, mixed, _, grouped = H.run([[start, FAILED], [SUCCESS]], n=2, pass_rate_optimization=True)
+        self.assertEqual(alone[0], mixed[0])
+        self.assertEqual(single.tolist(), [1])
+        self.assertEqual(grouped.tolist(), [1, 0])
+
+    def test_uneven_dp_dispatch_keeps_real_rows_exactly_once(self):
+        for n in range(1, 10):
+            data = DataProto.from_single_dict({"input_ids": torch.arange(n)[:, None], "uid": np.arange(n),
+                                               "pass_optim_mask": torch.ones((n, 4), dtype=torch.long)})
+            shards = data.chunk(4)
+            self.assertEqual(len(shards), 4)
+            for shard in shards:
+                self.assertEqual(shard.batch["input_ids"].flatten().tolist(), shard.non_tensor_batch["uid"].tolist())
+            self.assertEqual(DataProto.concat(shards).non_tensor_batch["uid"].tolist(), list(range(n)))
+            padded, count = self.ns["_pad_actor_dispatch"](data, 4)
+            self.assertEqual(len(set(map(len, padded.chunk(4)))), 1)
+            self.assertEqual(padded.batch["pass_optim_mask"].sum(), n * 4)
+            self.assertEqual(unpad_dataproto(padded, count).non_tensor_batch["uid"].tolist(), list(range(n)))
+            self.assertTrue(data.batch["pass_optim_mask"].all())
+
+    def test_zero_mask_keeps_backward_connected(self):
+        values = torch.ones((2, 3), requires_grad=True)
+        loss = self.ns["masked_mean"](values, torch.zeros_like(values))
+        self.assertEqual(loss.item(), 0)
+        loss.backward()
+        self.assertFalse(values.grad.any())
+
+    def test_sampling_restored_on_engine_failure(self):
+        _, prompts = make_prompts()
+        prompts.meta_info["do_sample"] = False
+        ro = self.rollout([], n=16)
+        ro.inference_engine.generate = Mock(side_effect=RuntimeError("generation failed"))
+        with self.assertRaisesRegex(RuntimeError, "generation failed"):
+            ro.generate_sequences(prompts, val=False)
+        self.assertEqual(ro.sampling_params.n, 16)

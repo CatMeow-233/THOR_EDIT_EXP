@@ -611,34 +611,13 @@ class DataProto:
         Returns:
             List[DataProto]: a list of DataProto after splitting
         """
-        # qkchang modified for filter code result
-        if False:
-            assert len(self) % chunks == 0, f'only support equal chunk. Got size of DataProto {len(self)} and chunk {chunks}.'
-
-        bsz_in_batch = None
-        if self.batch is not None:
-            batch_lst = self.batch.chunk(chunks=chunks, dim=0)
-            bsz_in_batch = np.array([batch.batch_size[0] for batch in batch_lst])
-            chunk_indices = np.cumsum(bsz_in_batch)[:-1]
-        else:
-            batch_lst = [None for _ in range(chunks)]
-
-        non_tensor_batch_lst = [{} for _ in range(chunks)]
-        for key, val in self.non_tensor_batch.items():
-            assert isinstance(val, np.ndarray)
-            if bsz_in_batch is not None:
-                non_tensor_lst = np.array_split(val, chunk_indices.tolist())
-            else:
-                non_tensor_lst = np.array_split(val, chunks)
-            assert len(non_tensor_lst) == chunks
-            for i in range(chunks):
-                non_tensor_batch_lst[i][key] = non_tensor_lst[i]
-
-        output = []
-        for i in range(chunks):
-            output.append(DataProto(batch=batch_lst[i], non_tensor_batch=non_tensor_batch_lst[i], meta_info=self.meta_info))
-
-        return output
+        if chunks <= 0:
+            raise ValueError("chunks must be positive")
+        # Tensor.chunk may return fewer chunks than requested. Split both kinds
+        # of columns at the same boundaries, including empty final partitions.
+        size, extra = divmod(len(self), chunks)
+        offsets = [i * size + min(i, extra) for i in range(chunks + 1)]
+        return [self.slice(start, end) for start, end in zip(offsets, offsets[1:])]
 
     @staticmethod
     def concat(data: List['DataProto']) -> 'DataProto':

@@ -42,7 +42,7 @@ class TestPassRateReward(unittest.TestCase):
         rounds = [[
             ("just text then fence\n```", "stop", "```"),
             ("python\nprint(2)\n```", "stop", "```"),
-        ]]
+        ], [("still no program", "stop", None)]]
         ro, ids, masks, passes = H.run(rounds, n=2, num_llm_calls_available=3,
                                        pass_rate_optimization=True)
         self.assertEqual(passes.tolist(), [0, 1])

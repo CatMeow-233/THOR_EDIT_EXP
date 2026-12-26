@@ -228,7 +228,7 @@ class vLLMRollout(BaseRollout):
                     continue 
             if not info['stop']:
                 prompts.append(info['sequence'])
-                indices.append(info['index'])
+                indices.append(index)
         return prompts, indices
 
     # def code_interpreter_batch_call(self, tool_inputs):
@@ -305,81 +305,74 @@ class vLLMRollout(BaseRollout):
 
 
     def _tir_generate(self, prompts=None, sampling_params=None, prompt_token_ids=None, use_tqdm=False, validate=False, pass_rate_optimization=False):
-        group_num = sampling_params.n
-        sampling_params=copy.deepcopy(sampling_params)
-        # prompts=self.tokenizer.batch_decode(prompt_token_ids, skip_special_tokens=True)
-        prompts=[self.tokenizer.decode(prompt['prompt_token_ids'], skip_special_tokens=False) for prompt in prompts]
-        prompts=[prompt for prompt in prompts for _ in range(sampling_params.n) ]
-        sampling_params.n=1
-        sampling_params.detokenize=True
-        sampling_params.include_stop_str_in_output=True
-        
-        # stop_list = ["```output"]
+        # Track tool calls and the remaining continuation space per sequence. A peer
+        # completing a tool must not stop a row that only emitted its opening fence.
+        sampling_params = copy.deepcopy(sampling_params)
+        samples_info = []
+        for prompt in prompts:
+            text = self.tokenizer.decode(prompt["prompt_token_ids"], skip_special_tokens=False)
+            for _ in range(sampling_params.n):
+                samples_info.append({
+                    "sequence": text, "response": "", "stop": False, "finish_reason": None,
+                    "mask_info": [], "execution_pass": [],
+                    "budget": prompt.get("response_budget", self.config.response_length),
+                    "used": 0,
+                })
+        sampling_params.n = 1
+        sampling_params.detokenize = True
+        sampling_params.include_stop_str_in_output = True
         stop_list = ["```"]
-        sampling_params.stop = stop_list
-        samples_info=[{"prompt": prompt, "sequence": prompt, "response": "", "stop": False, "finish_reason": None,"index": index, "mask_info": [], "execution_pass": []} for index, prompt in enumerate(prompts)]
-        program2output=[]
-        num_llm_calls_available = copy.deepcopy(self.config.num_llm_calls_available)
-        
-        if num_llm_calls_available == 0:
-            sampling_params.stop = None # for text only
-        
-        if pass_rate_optimization:
-            num_llm_calls_available = 1 # 只往下走一个代码块
+        max_calls = 1 if pass_rate_optimization else self.config.num_llm_calls_available
+        context = self.config.prompt_length + self.config.response_length
 
-        while num_llm_calls_available >= 0:
-            if num_llm_calls_available<=0: sampling_params.stop=None
-            # for pass_rate_optimization
-            if num_llm_calls_available==0 and pass_rate_optimization==True:
+        while True:
+            texts, pending = self._get_prompts_and_indices(samples_info, validate)
+            input_prompts, indices, params = [], [], []
+            for text, index in zip(texts, pending):
+                info = samples_info[index]
+                ids = self.tokenizer.encode(text, add_special_tokens=False)
+                remaining = min(info["budget"] - info["used"], context - len(ids))
+                if remaining <= 0:
+                    info["finish_reason"] = "length"
+                    info["stop"] = True
+                    continue
+                row_params = copy.copy(sampling_params)
+                row_params.stop = stop_list if len(info["execution_pass"]) < max_calls else []
+                row_params.max_tokens = min(remaining, getattr(sampling_params, "max_tokens", None) or remaining)
+                params.append(row_params)
+                input_prompts.append({"prompt_token_ids": ids})
+                indices.append(index)
+            if not indices:
                 break
-            
-            # llm generate response, stop at eos token or ```output
-            
-            input_prompts, indices = self._get_prompts_and_indices(samples_info, validate)
-            input_prompts = [{
-                'prompt_token_ids': self.tokenizer.encode(x, add_special_tokens=False)[:self.config.prompt_length+self.config.response_length]} for x in input_prompts]
-            
-            if len(input_prompts) <= 0:
-                break
-            
-            outputs = self.inference_engine.generate(prompts=input_prompts, sampling_params=sampling_params, use_tqdm=use_tqdm)
+            outputs = self.inference_engine.generate(prompts=input_prompts, sampling_params=params, use_tqdm=use_tqdm)
+            if len(outputs) != len(indices):
+                raise ValueError("Incomplete generation for active tool rows")
             sorted_outputs = sorted(outputs, key=lambda output: int(output.request_id))
             responses=[x.outputs[0].text for x in sorted_outputs]
             finish_reason=[x.outputs[0].finish_reason for x in sorted_outputs]
             stop_reason=[x.outputs[0].stop_reason for x in sorted_outputs]
             
-            if num_llm_calls_available==-1 :
-                for i ,index in enumerate(indices):
-                    samples_info[index]['response']+=responses[i]
-                    samples_info[index]['sequence']+=responses[i]
-                    samples_info[index]['stop']=True
-                    samples_info[index]['finish_reason']=finish_reason[i]
-                break
-
-            def _python_execution(finish_reason, stop_reason):
-                if finish_reason=='stop' and stop_reason == None: return False
-                if finish_reason=='stop' and stop_reason in stop_list: return True
-                if finish_reason=='length': False
-                return False
-            is_execution = [_python_execution(finish_reason[i], stop_reason[i]) for i in range(len(finish_reason))]
-            # check if all samples are finished
-            if all([not x for x in is_execution]):
-                for i, index in enumerate(indices):
-                    samples_info[index]['response'] += responses[i]
-                    samples_info[index]['sequence'] += responses[i]
-                    samples_info[index]['stop'] = True
-                    samples_info[index]['finish_reason'] = finish_reason[i]
-                break
-            
-            # prepare for python execution
-            tool_infos = [ _detect_tool(response) for response in responses]
             tool_indices = []
             tool_inputs = []
-            for i, tool_info in enumerate(tool_infos):
-                if tool_info[0] and is_execution[i]:
-                    tool_indices.append(i)
-                    tool_inputs.append(tool_info[2])
-            
+            for i, index in enumerate(indices):
+                info = samples_info[index]
+                # Re-tokenization of a complete turn can change its boundary. Never
+                # execute code whose result would label a shorter, clipped program.
+                used = len(self.tokenizer.encode(info["response"] + responses[i], add_special_tokens=False))
+                over_budget = used > info["budget"]
+                fence = finish_reason[i] == "stop" and stop_reason[i] in stop_list
+                info["stop"] = (not fence or used >= info["budget"] or used <= info["used"]
+                                or len(info["execution_pass"]) >= max_calls)
+                info["used"] = used
+                if over_budget:
+                    finish_reason[i] = "length"
+                elif fence and len(info["execution_pass"]) < max_calls:
+                    is_tool, _, program, _ = _detect_tool(responses[i])
+                    if is_tool:
+                        tool_indices.append(i)
+                        tool_inputs.append(program)
+                        if pass_rate_optimization:
+                            info["stop"] = True
 
             def postproc_observation(observation):
                 execution_pass=0
@@ -401,7 +394,6 @@ class vLLMRollout(BaseRollout):
                 return observation, execution_pass
             
             if len(tool_inputs) > 0:
-                num_llm_calls_available-=1
                 # execute python code
                 use_remote_code = self.config.get("use_remote_code", True)
                 call_list = []
@@ -415,6 +407,7 @@ class vLLMRollout(BaseRollout):
             else:
                 observations = []
 
+            executed = set(tool_indices)
             # construction responses from observations
             # responses = [response+"\n" if not response.endswith('\n') else response for response in responses]
             responses_w_res=copy.deepcopy(responses)
@@ -431,25 +424,21 @@ class vLLMRollout(BaseRollout):
             for i ,index in enumerate(indices):
                 # 偏移要加上前面各輪已累積的回應長度；遮掉整段環境插入的 observation（含開頭的 '\n```output'）
                 base_offset = len(samples_info[index]['response'])
-                if i in tool_indices:
+                if i in executed:
                     if len(responses_w_res[i]) > len(responses[i]):  # 通過率分支不接 observation，不產生空區間
                         mask = [ base_offset + len(responses[i]), base_offset + len(responses_w_res[i]) ]
                         samples_info[index]['mask_info'].append(mask)
                     samples_info[index]['execution_pass']+=execution_passes[i]
                 samples_info[index]['response']+=responses_w_res[i]
                 samples_info[index]['sequence']+=responses_w_res[i]
-                samples_info[index]['stop']=not is_execution[i]
-                samples_info[index]['finish_reason']=finish_reason[i]
-            
-            # 判断是否超过self.config.response_length
-            # breakpoint()
-            for i, index in enumerate(indices):
-                response_length = len(self.tokenizer.encode(samples_info[index]['sequence']))
-                if response_length > self.config.prompt_length + self.config.response_length:
-                    samples_info[index]['stop'] = True
+                samples_info[index]["finish_reason"] = finish_reason[i]
+                if i in executed and not pass_rate_optimization:
+                    info = samples_info[index]
+                    info["used"] = len(self.tokenizer.encode(info["response"], add_special_tokens=False))
+                    if info["used"] >= info["budget"]:
+                        info["stop"] = True
+                        info["finish_reason"] = "length"
 
-
-                
         if not pass_rate_optimization:
             for i, line in enumerate(samples_info):
                 if samples_info[i]['finish_reason']!='length': samples_info[i]['response']+=self.tokenizer.eos_token
@@ -460,6 +449,11 @@ class vLLMRollout(BaseRollout):
         # breakpoint()
         for idx, sample_info in enumerate(samples_info):
             response_id, tool_output_mask = self._tokenize_and_find_mask_token_indices(sample_info)
+            if pass_rate_optimization and (not sample_info["execution_pass"] or len(response_id) > sample_info["budget"]):
+                # Preserve row/group cardinality for dispatch, but do not train on
+                # an unevaluated fragment or assign a reward to a missing token.
+                response_id, tool_output_mask = [], tool_output_mask[:0]
+                sample_info["execution_pass"] = []
             responses_ids.append(response_id[:self.config.response_length])
             tool_output_masks.append(tool_output_mask[:self.config.response_length])
             if len(sample_info['execution_pass']) == 0:
@@ -467,9 +461,6 @@ class vLLMRollout(BaseRollout):
                 execution_passes.append(0.0 if pass_rate_optimization else 1.0)
             else:
                 execution_passes.append(sum(sample_info['execution_pass']) / len(sample_info['execution_pass']))
-            # save id and mask to check correctness
-        #     samples_info[idx]['responses_id']=response_id[:self.config.response_length]
-        #     samples_info[idx]['tool_output_mask']=tool_output_mask[:self.config.response_length].tolist()
         
         return responses_ids, tool_output_masks, torch.tensor(execution_passes, dtype=torch.long)
 
@@ -483,12 +474,11 @@ class vLLMRollout(BaseRollout):
                     old_value = getattr(self.sampling_params, key)
                     old_sampling_params_args[key] = old_value
                     setattr(self.sampling_params, key, value)
-        yield
-        # roll back to previous sampling params
-        # if len(old_sampling_params_args):
-        for key, value in old_sampling_params_args.items():
-            setattr(self.sampling_params, key, value)
-
+        try:
+            yield
+        finally:
+            for key, value in old_sampling_params_args.items():
+                setattr(self.sampling_params, key, value)
 
     def check_abnormal_boxed_response(self, response, last_token_num=100):
         '''
@@ -543,7 +533,11 @@ class vLLMRollout(BaseRollout):
         response = final_string
         # 截断时只去掉response, prompt部分保留, 防止prompt为空报错
 
-        response_ids = self.tokenizer.encode(response)[: -del_last_token_num]
+        if del_last_token_num < 0:
+            raise ValueError("del_last_token_num must be nonnegative")
+        if del_last_token_num == 0:
+            return response
+        response_ids = self.tokenizer.encode(response, add_special_tokens=False)[:-del_last_token_num]
         response = self.tokenizer.decode(response_ids)
         return response
 
@@ -644,11 +638,11 @@ class vLLMRollout(BaseRollout):
                 self.remove_last_python_output(self.tokenizer.decode(response[i]), del_last_token_num)
                 for i in failed_pass_index
             ]
+            prefixes = [self.tokenizer.encode(proposal, add_special_tokens=False) for proposal in proposals]
             retry_inputs = [
-                {"prompt_token_ids": self.tokenizer.encode(
-                    self.tokenizer.decode(vllm_inputs[row]["prompt_token_ids"]) + proposal
-                )}
-                for row, proposal in zip(retry_rows, proposals)
+                {"prompt_token_ids": list(vllm_inputs[row]["prompt_token_ids"]) + prefix,
+                 "response_budget": self.config.response_length - len(prefix)}
+                for row, prefix in zip(retry_rows, prefixes)
             ]
             retry_params = copy.deepcopy(self.sampling_params)
             retry_params.n = self.config.get("pass_rate_n", 8)
@@ -663,10 +657,14 @@ class vLLMRollout(BaseRollout):
                 raise ValueError("Retry rollout row count does not match proposals and pass_rate_n")
 
             # The original prompt stays untouched. Only the proposal prefix is masked out of the retry.
-            prefixes = [self.tokenizer.encode(proposal) for proposal in proposals]
             prefixes = [prefix for prefix in prefixes for _ in range(retry_params.n)]
-            retry_response = [(prefix + result)[:self.config.response_length]
-                              for prefix, result in zip(prefixes, retry_response)]
+            retry_valid = [bool(result) and len(prefix) + len(result) <= self.config.response_length
+                           for prefix, result in zip(prefixes, retry_response)]
+            main_count = len(response)
+            retry_response = [prefix + result if valid else []
+                              for prefix, result, valid in zip(prefixes, retry_response, retry_valid)]
+            retry_passes = retry_passes.masked_fill(~torch.tensor(retry_valid, device=retry_passes.device,
+                                                                  dtype=torch.bool), 0)
             pass_optim_proposals_len = [-1] * len(response) + [len(prefix) for prefix in prefixes]
             pass_optim_flag = [0] * len(response) + [1] * len(retry_response)
             prompt_rows = np.concatenate((prompt_rows, retry_rows))
@@ -674,6 +672,7 @@ class vLLMRollout(BaseRollout):
             tool_output_masks = tool_output_masks + [torch.ones(len(item)) for item in retry_response]
             execution_passes = torch.cat((execution_passes, retry_passes), dim=0)
 
+        lengths = torch.tensor([len(row) for row in response], device=idx.device)
         response = pad_2d_list_to_length(response, self.pad_token_id,
                                          max_length=self.config.response_length).to(idx.device)
         tool_output_masks = pad_2d_list_to_length(tool_output_masks, 1,
@@ -701,12 +700,17 @@ class vLLMRollout(BaseRollout):
         response_position_ids = position_ids[..., -1:] + delta_position_id
         position_ids = torch.cat([position_ids, response_position_ids], dim=-1)
         response_attention_mask = get_eos_mask(response_id=response, eos_token=eos_token_id, dtype=attention_mask.dtype)
-        pass_optim_mask = response_attention_mask.clone().detach()
+        # Retry completions have no appended EOS. PAD can be distinct from EOS,
+        # and even when equal the first padding token is not a generated token.
+        response_attention_mask *= torch.arange(response_length, device=idx.device)[None, :] < lengths[:, None]
+        pass_optim_mask = response_attention_mask.clone()
         if pass_rate_optimization:
-            # pass_optim部分response只有proposal之后的部分
-            for index in range(pass_optim_mask.shape[0]):
-                if pass_optim_flag[index] and pass_optim_proposals_len[index] > 0:
-                    pass_optim_mask[index][:pass_optim_proposals_len[index]] = 0
+            # An embedded EOS would also make the executed suffix invisible to the actor.
+            complete = response_attention_mask[main_count:].sum(-1).eq(lengths[main_count:])
+            retry_valid = (complete & (lengths[main_count:] > 0)).tolist()
+            execution_passes[main_count:].masked_fill_(~complete, 0)
+            starts = torch.tensor(pass_optim_proposals_len, device=idx.device)
+            pass_optim_mask *= torch.arange(response_length, device=idx.device)[None, :] >= starts[:, None]
         
 
         attention_mask = torch.cat((attention_mask, response_attention_mask), dim=-1)
@@ -748,12 +752,8 @@ class vLLMRollout(BaseRollout):
                     
                     # pass rate optim部分不进行query内过滤
                     if pass_rate_optimization and pass_optim_flag[global_index]:
-                        # 过滤掉没有code的response
-                        _cur_response = self.tokenizer.decode(response[global_index], skip_special_tokens=True)
-                        if "```output" in _cur_response[-200: ] or "```" in _cur_response[-200:]:
-                            prompt_kept_flag.append(1)
-                        else:
-                            prompt_kept_flag.append(0)
+                        # _tir_generate marks missing/incomplete attempts with an empty row.
+                        prompt_kept_flag.append(int(retry_valid[global_index - main_count]))
                     elif flag_code and flag_length and flag_boxed_string:
                         prompt_kept_flag.append(1)
                     else:
@@ -763,7 +763,9 @@ class vLLMRollout(BaseRollout):
                 kept_index += prompt_kept_flag
         else:
             # kept_index = list(range(len(response)))
-            kept_index = [1 for _ in range(len(response))]
+            kept_index = [1] * len(response)
+            if pass_rate_optimization:
+                kept_index[main_count:] = [int(valid) for valid in retry_valid]
 
         
         # =============== filter code debug ===============

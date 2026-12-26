@@ -135,12 +135,9 @@ class DataParallelPPOActor(BasePPOActor):
                                                                   self.ulysses_sequence_parallel_size)
                     keep = keep.reshape(-1).bool()
                     spec = self._fused_spec(input_ids_rmpad_rolled, keep, temperature, calc_entropy, entropy_grad)
-                    with chunked_logprob.patched_lm_head(self.actor_module, spec):
-                        output = self.actor_module(input_ids=input_ids_rmpad,
-                                                   attention_mask=None,
-                                                   position_ids=position_ids_rmpad,
-                                                   **multi_modal_inputs,
-                                                   use_cache=False)
+                    output = chunked_logprob.forward_with_patched_head(
+                        self.actor_module, spec, input_ids=input_ids_rmpad, attention_mask=None,
+                        position_ids=position_ids_rmpad, **multi_modal_inputs, use_cache=False)
                     log_probs, entropy_rmpad = chunked_logprob.unpack_head_output(output.logits, spec)
                     if not calc_entropy:
                         entropy_rmpad = None
@@ -195,12 +192,9 @@ class DataParallelPPOActor(BasePPOActor):
                                                                  input_ids.device)
                 labels = torch.roll(input_ids, shifts=-1, dims=1)
                 spec = self._fused_spec(labels, keep, temperature, calc_entropy, entropy_grad)
-                with chunked_logprob.patched_lm_head(self.actor_module, spec):
-                    output = self.actor_module(input_ids=input_ids,
-                                               attention_mask=attention_mask,
-                                               position_ids=position_ids,
-                                               **multi_modal_inputs,
-                                               use_cache=False)
+                output = chunked_logprob.forward_with_patched_head(
+                    self.actor_module, spec, input_ids=input_ids, attention_mask=attention_mask,
+                    position_ids=position_ids, **multi_modal_inputs, use_cache=False)
                 log_probs, entropy = chunked_logprob.unpack_head_output(output.logits, spec)
                 log_probs = log_probs.view(batch_size, seqlen)[:, -response_length - 1:-1]
                 entropy = entropy.view(batch_size, seqlen)[:, -response_length - 1:-1] if calc_entropy else None
@@ -262,7 +256,7 @@ class DataParallelPPOActor(BasePPOActor):
         has_multi_modal_inputs = 'multi_modal_inputs' in data.non_tensor_batch.keys()
 
         if has_multi_modal_inputs:
-            num_micro_batches = data.batch.batch_size[0] // micro_batch_size
+            num_micro_batches = (len(data) + micro_batch_size - 1) // micro_batch_size
             non_tensor_select_keys = ['multi_modal_inputs']
             micro_batches = data.select(select_keys, non_tensor_select_keys).chunk(num_micro_batches)
         elif use_dynamic_bsz:
@@ -283,7 +277,7 @@ class DataParallelPPOActor(BasePPOActor):
             log_probs_lst.append(log_probs)
         log_probs = torch.concat(log_probs_lst, dim=0)
 
-        if use_dynamic_bsz:
+        if use_dynamic_bsz and not has_multi_modal_inputs:
             indices = list(itertools.chain.from_iterable(indices))
             assert len(indices) == log_probs.size(0), f"{len(indices)} vs. {log_probs.size()}"
             revert_indices = torch.tensor(get_reverse_idx(indices), dtype=torch.long)
@@ -304,36 +298,39 @@ class DataParallelPPOActor(BasePPOActor):
 
         update_steps_per_round = self.config.get("update_steps_per_round", None)
         use_tool_output_mask = self.config.get("use_tool_output_mask", True)
+        # Keep every row even when filtering leaves a remainder. Padded DP ranks
+        # now have equal row counts, so they take the same optimizer steps.
+        rows = batch.batch_size[0]
+        if not rows:
+            raise ValueError("Cannot update an empty actor batch")
         if update_steps_per_round:
-            self.config.ppo_mini_batch_size = int(data.batch.batch_size[0] / update_steps_per_round)
-        
-        # Split to make minibatch iterator for updating the actor
-        # See PPO paper for details. https://arxiv.org/abs/1707.06347
-        if has_multi_modal_inputs:
-            num_mini_batches = data.batch.batch_size[0] // self.config.ppo_mini_batch_size
-            non_tensor_select_keys = ['multi_modal_inputs']
-            dataloader = data.select(select_keys, non_tensor_select_keys).chunk(num_mini_batches)
+            steps = min(rows, update_steps_per_round)
+            size, extra = divmod(rows, steps)
         else:
-            dataloader = batch.split(self.config.ppo_mini_batch_size)
-        
-        if len(dataloader) > update_steps_per_round:
-            dataloader = dataloader[:update_steps_per_round]
+            size = self.config.ppo_mini_batch_size
+            steps = (rows + size - 1) // size
+            extra = 0
+        if has_multi_modal_inputs:
+            dataloader = data.select(select_keys, ['multi_modal_inputs']).chunk(steps)
+        elif extra:
+            offsets = [i * size + min(i, extra) for i in range(steps + 1)]
+            dataloader = [batch[a:b] for a, b in zip(offsets, offsets[1:])]
+        else:
+            dataloader = batch.split(size)
 
-        
         metrics = {}
         for epoch in range(self.config.ppo_epochs):
             for batch_idx, data in enumerate(dataloader):
                 # split batch into micro_batches
                 mini_batch = data
                 if has_multi_modal_inputs:
-                    self.gradient_accumulation = self.config.ppo_mini_batch_size // self.config.ppo_micro_batch_size_per_gpu
-                    num_micro_batches = mini_batch.batch.batch_size[0] // self.config.ppo_micro_batch_size_per_gpu
-                    micro_batches = data.select(select_keys, non_tensor_select_keys).chunk(num_micro_batches)
+                    micro_size = self.config.ppo_micro_batch_size_per_gpu
+                    num_micro_batches = (len(mini_batch) + micro_size - 1) // micro_size
+                    micro_batches = mini_batch.chunk(num_micro_batches)
                 elif self.config.use_dynamic_bsz:
                     max_token_len = self.config.ppo_max_token_len_per_gpu * self.ulysses_sequence_parallel_size
                     micro_batches, _ = rearrange_micro_batches(batch=mini_batch, max_token_len=max_token_len)
                 else:
-                    self.gradient_accumulation = self.config.ppo_mini_batch_size // self.config.ppo_micro_batch_size_per_gpu
                     # split batch into micro_batches
                     micro_batches = mini_batch.split(self.config.ppo_micro_batch_size_per_gpu)
 
@@ -414,11 +411,9 @@ class DataParallelPPOActor(BasePPOActor):
                         metrics['actor/kl_loss'] = kl_loss.detach().item()
                         metrics['actor/kl_coef'] = self.config.kl_loss_coef
 
-                    if self.config.use_dynamic_bsz:
-                        # relative to the dynamic bsz
-                        loss = policy_loss * (len(data) / self.config.ppo_mini_batch_size)
-                    else:
-                        loss = policy_loss / self.gradient_accumulation
+                    # After conversion to a dict len(data) counts fields, not trajectories.
+                    mini_rows = len(mini_batch) if has_multi_modal_inputs else mini_batch.batch_size[0]
+                    loss = policy_loss * (responses.shape[0] / mini_rows)
                     
                     loss.backward()
 

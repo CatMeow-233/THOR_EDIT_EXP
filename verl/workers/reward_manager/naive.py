@@ -50,6 +50,8 @@ class NaiveRewardManager:
 
             response_ids = data_item.batch['responses']
             valid_response_length = data_item.batch['attention_mask'][prompt_length:].sum()
+            if valid_response_length == 0:
+                continue  # empty attempts have no reward location (in particular, not -1)
             valid_response_ids = response_ids[:valid_response_length]
 
             # decode

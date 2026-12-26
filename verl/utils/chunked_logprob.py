@@ -70,6 +70,7 @@ __all__ = [
     'response_keep_mask_rmpad',
     'response_keep_mask_padded',
     'patched_lm_head',
+    'forward_with_patched_head',
     'unpack_head_output',
     'FusedLogprobSpec',
     'PASSTHROUGH_MODEL_TYPES',
@@ -467,6 +468,14 @@ def patched_lm_head(model: nn.Module, spec: FusedLogprobSpec):
             del head.forward
         else:
             head.forward = saved
+
+
+@torch.compiler.disable
+def forward_with_patched_head(model: nn.Module, spec: FusedLogprobSpec, **kwargs):
+    # Dynamo 2.7 can inline the stock Linear.forward despite the temporary
+    # override, materializing dense logits. Keep patch, call and restore together.
+    with patched_lm_head(model, spec):
+        return model(**kwargs)
 
 
 def unpack_head_output(logits: torch.Tensor, spec: FusedLogprobSpec):

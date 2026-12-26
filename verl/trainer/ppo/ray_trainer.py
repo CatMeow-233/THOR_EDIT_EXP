@@ -166,6 +166,15 @@ def _merge_pass_rate_rollout(batch: DataProto, generated: DataProto, prompt_ids:
     return aligned.union(ordered)
 
 
+def _pad_actor_dispatch(batch: DataProto, world_size: int):
+    """Align GRPO collective counts without adding training signal or new reward rows."""
+    padded, count = pad_dataproto_to_divisor(batch, world_size)
+    if count:
+        # Keep the input attention shape valid for FSDP. No objective may use these copies.
+        padded.batch["pass_optim_mask"][-count:] = 0
+    return padded, count
+
+
 def apply_kl_penalty(data: DataProto, kl_ctrl: core_algos.AdaptiveKLController, kl_penalty='kl'):
     responses = data.batch['responses']
     response_length = responses.size(1)
@@ -1090,6 +1099,8 @@ class RayPPOTrainer(object):
         batch_size = attention_mask.shape[0]
         global_seqlen_lst = batch.batch['attention_mask'].view(batch_size, -1).sum(-1).tolist()  # (train_batch_size,)
         world_size = self.actor_rollout_wg.world_size
+        if batch_size < world_size:
+            return  # More groups may still be collected before DP dispatch.
         # breakpoint()
         global_partition_lst = get_seqlen_balanced_partitions(global_seqlen_lst,
                                                               k_partitions=world_size,
@@ -1364,6 +1375,13 @@ class RayPPOTrainer(object):
                     # recompute old_log_probs
                     with _timer('old_log_prob', timing_raw):
                         print("Cal old_log_prob begin.")
+                        # Filtering can leave a different number of rows on each rank.
+                        # Pad only during collective calls, never while grouping rewards.
+                        batch.meta_info["global_token_num"] = batch.batch["attention_mask"].sum(-1).tolist()
+                        grpo = self.config.algorithm.adv_estimator == AdvantageEstimator.GRPO
+                        padding = 0
+                        if grpo:
+                            batch, padding = _pad_actor_dispatch(batch, self.actor_rollout_wg.world_size)
                         old_log_prob = self.actor_rollout_wg.compute_log_prob(batch)
                         batch = batch.union(old_log_prob)
                         print("Cal old_log_prob end.")
@@ -1373,6 +1391,9 @@ class RayPPOTrainer(object):
                         with _timer('ref', timing_raw):
                             ref_log_prob = self.ref_policy_wg.compute_ref_log_prob(batch)
                             batch = batch.union(ref_log_prob)
+
+                    if padding:
+                        batch = unpad_dataproto(batch, padding)
 
                     # compute values
                     if self.use_critic:
@@ -1429,7 +1450,11 @@ class RayPPOTrainer(object):
                         print("Update actor begin.")
                         # update actor
                         with _timer('update_actor', timing_raw):
-                            actor_output = self.actor_rollout_wg.update_actor(batch)
+                            actor_batch = batch
+                            if padding:
+                                actor_batch, _ = _pad_actor_dispatch(batch, self.actor_rollout_wg.world_size)
+                            actor_output = self.actor_rollout_wg.update_actor(actor_batch)
+                            del actor_batch
                         actor_output_metrics = reduce_metrics(actor_output.meta_info['metrics'])
                         metrics.update(actor_output_metrics)
                         print("Update actor end.")
